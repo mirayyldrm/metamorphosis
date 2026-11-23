@@ -103,8 +103,9 @@ class OperationFlowMixin:
 
     def _show_run(self, op: Operation, res: OpResult) -> None:
         """Theory info/code and the threshold view on the histogram for a preview or apply."""
-        self.theory.update_run(res.params, res.info)
-        self.op_panel.show_found(op.found_values(res.params, res.info), res.info.get("_note", ""))
+        if self.op_panel._op is op:  # pipelines apply ops that aren't the selected one
+            self.theory.update_run(res.params, res.info)
+            self.op_panel.show_found(op.found_values(res.params, res.info), res.info.get("_note", ""))
         if "T" in res.info and "_input" in res.info:
             self.histogram.set_overlay(res.info["_input"], res.info["T"])
         if res.notes:

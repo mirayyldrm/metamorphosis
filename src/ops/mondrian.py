@@ -186,6 +186,9 @@ def hough_lines(gray: np.ndarray, votes: int, min_length: int, max_gap: int) -> 
     lines = [] if lines is None else lines[:, 0]
     for x1, y1, x2, y2 in lines:
         cv2.line(out, (int(x1), int(y1)), (int(x2), int(y2)), (39, 162, 201), 2, cv2.LINE_AA)
+    cv2.rectangle(out, (0, 0), (150, 28), (0, 0, 0), -1)
+    cv2.putText(out, f"{len(lines)} lines", (6, 20), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 255), 1,
+                cv2.LINE_AA)
     return out, len(lines)
 
 
@@ -197,6 +200,9 @@ def hough_circles(gray: np.ndarray, min_dist: int, votes: int, min_r: int, max_r
     for x, y, r in circles:
         cv2.circle(out, (int(x), int(y)), int(r), (39, 162, 201), 2, cv2.LINE_AA)
         cv2.circle(out, (int(x), int(y)), 3, (139, 154, 108), -1)
+    cv2.rectangle(out, (0, 0), (150, 28), (0, 0, 0), -1)
+    cv2.putText(out, f"{len(circles)} circles", (6, 20), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 255), 1,
+                cv2.LINE_AA)
     return out, len(circles)
 
 
@@ -311,7 +317,7 @@ register(Operation(
 
 
 # ----- marker-controlled watershed --------------------------------------------------------------
-def watershed_split(img: np.ndarray, alpha: float, invert: bool) -> tuple[np.ndarray, int]:
+def watershed_split(img: np.ndarray, alpha: float, invert: bool, sigma: float = 2.5) -> tuple[np.ndarray, int]:
     """Separate touching objects: markers from the distance transform, then cv2.watershed."""
     color = img if img.ndim == 3 else cv2.cvtColor(img, cv2.COLOR_GRAY2BGR)
     gray = cv2.cvtColor(color, cv2.COLOR_BGR2GRAY)
@@ -327,16 +333,21 @@ def watershed_split(img: np.ndarray, alpha: float, invert: bool) -> tuple[np.nda
     n, markers = cv2.connectedComponents(sure_fg)
     markers = markers + 1                      # background = 1, objects = 2 … n
     markers[unknown == 255] = 0                # 0 = let the watershed decide
-    markers = cv2.watershed(color, markers)
+    # cv2.watershed floods along color differences; on the raw photo the noise makes jagged lines,
+    # so flood a smoothed copy: the lines stay on real edges and become smooth.
+    markers = cv2.watershed(cv2.GaussianBlur(color, (0, 0), sigma), markers)
     rng = np.random.default_rng(4360)
     colors = rng.integers(70, 256, (n + 2, 3)).astype(np.uint8)
-    colors[1] = 0
-    out = cv2.addWeighted(color, 0.4, colors[np.clip(markers, 0, n + 1)], 0.6, 0)
+    colors[1] = 0                              # background
+    out = cv2.addWeighted(color, 0.4, colors[np.clip(markers, 1, n + 1)], 0.6, 0)   # −1 lines count as background
     lines = markers == -1                      # watershed lines (OpenCV also marks the image border: skip it)
     lines[[0, -1], :] = False
     lines[:, [0, -1]] = False
     out[lines] = (255, 255, 255)
-    return out, n - 1
+    count = n - 1
+    cv2.rectangle(out, (0, 0), (150, 28), (0, 0, 0), -1)
+    cv2.putText(out, f"{count} objects", (6, 20), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 255), 1, cv2.LINE_AA)
+    return out, count
 
 
 register(Operation(

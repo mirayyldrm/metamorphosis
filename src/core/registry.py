@@ -152,8 +152,9 @@ class Operation:
     # params -> 2-D array: the filter kernel or structuring element shown in the Theory dock
     kernel: Callable[[dict], np.ndarray] | None = None
     kernel_note: str = ""  # one line under the kernel plot
-    # "weights" = filter kernel, "se" = structuring element, "window" = neighbourhood without weights (median)
-    kernel_kind: Literal["weights", "se", "window"] = "weights"
+    # "weights" = filter kernel, "se" = structuring element, "window" = neighbourhood without weights (median),
+    # "pattern" = a template of values with no sum (hit-or-miss)
+    kernel_kind: Literal["weights", "se", "window", "pattern"] = "weights"
     # (params merged with the last run's info) -> equivalent Python/OpenCV snippet that assigns `result`
     code: Callable[[dict], str] | None = None
     # (input image, params) -> values shown after a run: Otsu T, the affine matrix, used points, ...

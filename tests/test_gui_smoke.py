@@ -408,3 +408,58 @@ def test_webcam_is_disabled_without_a_camera(window, monkeypatch):
     monkeypatch.setattr(mw, "open_camera", lambda: None)
     monkeypatch.setattr(QMessageBox, "information", lambda *a, **k: None)
     assert window.open_webcam() is None and not window.act_webcam.isEnabled()
+
+
+LONG_FORMULA_OPS = ["escher.components", "mondrian.watershed", "mondrian.region", "matisse.hue", "matisse.channels",
+                    "mondrian.edges", "affine.rotate"]
+
+
+@pytest.mark.parametrize("size", [(1280, 800), (1440, 900)])
+def test_theory_text_always_fits_the_panel(qapp, tmp_path, size):
+    from app.main_window import MainWindow
+    win = MainWindow(QSettings(str(tmp_path / "t.ini"), QSettings.Format.IniFormat))
+    win.resize(*size)
+    win.show()
+    win.load_sample("low_contrast")
+    for op_id in LONG_FORMULA_OPS:
+        win.op_panel.select_op(R.get(op_id))
+        for _ in range(3):
+            qapp.processEvents()
+        theory = win.theory
+        viewport = theory.scroll.viewport().width()
+        body = theory.scroll.widget()
+        assert body.minimumSizeHint().width() <= viewport, (op_id, size)            # nothing forces a wider page
+        pix = theory.formula.pixmap()
+        assert pix.width() / pix.devicePixelRatio() <= theory.formula.width() + 1, (op_id, size)   # formula fits
+    win.close()
+
+
+def test_histogram_shows_bars_at_0_and_255_for_binary_results(window, qapp):
+    window.load_sample("text")
+    th = R.get("morph.threshold")
+    window.op_panel.select_op(R.get("basics.flip_h"))        # leave the threshold's input-histogram view
+    window.apply(th, th.defaults())
+    window.histogram.set_overlay(None)
+    window._set_active(window.result_panel)
+    ax = window.histogram.ax
+    lo, hi = ax.get_xlim()
+    assert lo < -2 and hi > 257                              # margins on both sides
+    bars = {round(p.get_x() + p.get_width() / 2): p.get_height() for p in ax.patches}
+    assert set(bars) == {0, 255} and all(h > 0 for h in bars.values())
+    window.op_panel.select_op(R.get("escher.skeleton"))      # ~99 % black: the bar at 0 must be there
+    window.load_sample("holes")
+    window.apply(R.get("escher.skeleton"), R.get("escher.skeleton").defaults())
+    bars = {round(p.get_x() + p.get_width() / 2): p.get_height() for p in window.histogram.ax.patches}
+    assert bars[0] > 95 and 255 in bars
+
+
+
+def test_applying_another_op_than_the_selected_one_is_safe(window, tmp_path):
+    """Importing a pipeline while some other operation is selected must not touch that op's panels."""
+    from core import pipeline as P
+    window.load_sample("text")
+    window.op_panel.select_op(R.get("intensity.gamma"))
+    path = tmp_path / "p.json"
+    path.write_text(P.to_json([P.Step("morph.threshold", {"method": "Otsu", "T": 128, "invert": False})]))
+    assert window.run_pipeline_file(path)
+    assert window.state.entries()[-1].op_id == "morph.threshold" and window.theory._op.id == "intensity.gamma"

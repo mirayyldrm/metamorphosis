@@ -209,7 +209,7 @@ register(Operation(
     params=(Param("kernel", "Pattern (click: 1 → · → −1)", "matrix", CORNER, levels=(1, 0, -1),
                   tooltip="1 = foreground, −1 = background, · = don't care"),),
     fn=lambda img, kernel=CORNER: hit_or_miss(img, kernel), input_kind="binary",
-    kernel=lambda p: np.array(p["kernel"], dtype=float), kernel_kind="weights",
+    kernel=lambda p: np.array(p["kernel"], dtype=float), kernel_kind="pattern",
     kernel_note="1 = must be foreground (red), −1 = must be background (blue), 0 = don't care.",
     info=lambda img, p: {"Matches": int(np.count_nonzero(
         cv2.morphologyEx(img, cv2.MORPH_HITMISS, np.array(p["kernel"], dtype=np.int32))))},

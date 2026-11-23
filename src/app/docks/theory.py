@@ -13,8 +13,8 @@ from matplotlib.figure import Figure
 from matplotlib.mathtext import MathTextParser
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QFontDatabase, QGuiApplication, QPixmap
-from PySide6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QPlainTextEdit, QPushButton, QScrollArea, QVBoxLayout,
-                               QWidget)
+from PySide6.QtWidgets import (QBoxLayout, QFrame, QHBoxLayout, QLabel, QPlainTextEdit, QPushButton, QScrollArea,
+                               QSizePolicy, QVBoxLayout, QWidget)
 
 from app.docks.curve import MathPlot
 from app.theme import ThemeColors
@@ -35,7 +35,7 @@ def render_formula(tex: str, color: str, px: int = 30, dpr: float = 2.0, max_wid
     parser = MathTextParser("path")
     width = parser.parse(tex, dpi=72, prop=FontProperties(size=px))[0]
     if width > max_width:
-        px = max(14, int(px * max_width / width))
+        px = max(9, int(px * max_width / width))
     prop = FontProperties(size=px)
     width, height, depth, _, _ = parser.parse(tex, dpi=72, prop=prop)
     fig = Figure(figsize=(width / 72.0, height / 72.0))
@@ -44,6 +44,8 @@ def render_formula(tex: str, color: str, px: int = 30, dpr: float = 2.0, max_wid
     fig.savefig(buf, dpi=72 * dpr, format="png", transparent=True)
     pix = QPixmap()
     pix.loadFromData(buf.getvalue(), "PNG")
+    if pix.width() > max_width * dpr:  # still too wide at the smallest font: scale the picture itself
+        pix = pix.scaledToWidth(int(max_width * dpr), Qt.TransformationMode.SmoothTransformation)
     pix.setDevicePixelRatio(dpr)
     return pix
 
@@ -65,10 +67,13 @@ class TheoryPanel(QWidget):
         self.stripe = QFrame()
         self.stripe.setFixedWidth(4)
         self.section = QLabel("")
+        self.section.setWordWrap(True)
         self.section.setObjectName("SectionLabel")
         self.title = QLabel("Theory")
+        self.title.setWordWrap(True)
         self.title.setObjectName("OpTitle")
         self.chapter = QLabel("")
+        self.chapter.setWordWrap(True)
         self.chapter.setObjectName("Muted")
         head_text = QVBoxLayout()
         head_text.setSpacing(2)
@@ -81,6 +86,8 @@ class TheoryPanel(QWidget):
         head.addLayout(head_text, 1)
 
         self.formula = QLabel()
+        self.formula.setMinimumWidth(1)
+        self.formula.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         self.formula.setContentsMargins(0, 6, 0, 6)
         self.summary = QLabel("Select an operation to see its formula, an explanation and the equivalent code.")
         self.summary.setWordWrap(True)
@@ -90,6 +97,7 @@ class TheoryPanel(QWidget):
         self.info_caption = QLabel("LAST RUN")
         self.info_caption.setObjectName("SectionLabel")
         self.info = QLabel("")
+        self.info.setWordWrap(True)
         self.info.setFont(QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont))
         self.info.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
 
@@ -134,10 +142,12 @@ class TheoryPanel(QWidget):
         left.addLayout(code_row)
         left.addWidget(self.code)
         left.addStretch(1)
-        content = QHBoxLayout()
-        content.setSpacing(14)
-        content.addLayout(left, 1)
-        content.addWidget(self.plot_box, 0, Qt.AlignmentFlag.AlignTop)
+        # Side by side when there is room; the plot moves under the text in a narrow dock.
+        self.content = QBoxLayout(QBoxLayout.Direction.LeftToRight)
+        self.content.setSpacing(14)
+        self.content.addLayout(left, 1)
+        self.content.addWidget(self.plot_box, 0, Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft)
+        content = self.content
 
         body = QWidget()
         lay = QVBoxLayout(body)
@@ -146,7 +156,9 @@ class TheoryPanel(QWidget):
         lay.addLayout(content, 1)
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)  # text wraps instead
         scroll.setWidget(body)
+        self.scroll = scroll
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
         outer.addWidget(scroll)
@@ -203,10 +215,15 @@ class TheoryPanel(QWidget):
         self._refresh_info()
         self._refresh_code()
 
+    STACK_BELOW = 640  # narrower than this: the plot goes under the text
+
+    def _stacked(self) -> bool:
+        return self.width() < self.STACK_BELOW
+
     def _formula_room(self) -> int:
-        """Width left for the formula next to the plot."""
-        plot = 254 if self.plot_box.isVisible() else 0
-        return max(240, self.width() - 48 - plot)
+        """Width left for the formula (next to the plot, or the full width when the plot is below)."""
+        plot = 254 if self.plot_box.isVisible() and not self._stacked() else 0
+        return max(160, self.width() - 52 - plot)
 
     def _render_formula(self) -> None:
         if self._op is not None:
@@ -254,7 +271,8 @@ class TheoryPanel(QWidget):
                 note = "Dashed line: identity s = r." + (" Dragging switches to Manual." if handles else "")
             elif op.kernel is not None and (k := op.kernel(params)) is not None:
                 size = f"{k.shape[0]}×{k.shape[1]}"
-                title = {"se": f"B {size}", "window": f"Neighbourhood {size}"}.get(op.kernel_kind, f"Kernel {size}")
+                title = {"se": f"B {size}", "window": f"Neighbourhood {size}",
+                         "pattern": f"Pattern {size}"}.get(op.kernel_kind, f"Kernel {size}")
                 if op.kernel_kind == "weights":
                     title += f"   (sum = {k.sum():.3g})"
                 self.plot.show_kernel(k, title, kind=op.kernel_kind)
@@ -280,7 +298,10 @@ class TheoryPanel(QWidget):
 
     def resizeEvent(self, event) -> None:  # noqa: N802
         super().resizeEvent(event)
-        if abs(self._formula_room() - self._formula_width) > 24:  # avoid re-rendering on every pixel
+        direction = QBoxLayout.Direction.TopToBottom if self._stacked() else QBoxLayout.Direction.LeftToRight
+        if self.content.direction() != direction:
+            self.content.setDirection(direction)
+        if abs(self._formula_room() - self._formula_width) > 8:  # avoid re-rendering on every pixel
             self._render_formula()
 
     def _refresh_info(self) -> None:

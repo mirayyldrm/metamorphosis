@@ -11,6 +11,8 @@ from app.theme import ThemeColors
 from ops.histogram import histogram, stats
 
 SOURCES = ("Active panel", "Original", "Result", "Original + Result")
+X_MARGIN = 6        # gray levels of empty space left of 0 and right of 255
+SPARSE_LEVELS = 16  # at most this many distinct levels: draw bars instead of a curve
 CHANNEL_COLORS = {"B": "#5B8DEF", "G": "#5DBB63", "R": "#E5534B"}
 
 
@@ -118,7 +120,7 @@ class HistogramPanel(QWidget):
             a.tick_params(colors=c.muted, labelsize=8, length=3)
             for spine in a.spines.values():
                 spine.set_color(c.border)
-        ax.set_xlim(0, 255)
+        ax.set_xlim(-X_MARGIN, 255 + X_MARGIN)  # room on both sides: bars at 0 and 255 stay visible
         ax.set_ylabel("% of pixels", color=c.muted, fontsize=8)
         series = self._series()
         compare = len(series) > 1
@@ -130,6 +132,10 @@ class HistogramPanel(QWidget):
                 color = c.text if name == "gray" else CHANNEL_COLORS[name]
                 style = dict(linewidth=1.0, alpha=0.55, linestyle="--") if secondary else dict(linewidth=1.2)
                 legend = label if compare or self._overlay is not None else name
+                levels = np.flatnonzero(h)
+                if len(levels) <= SPARSE_LEVELS:  # binary / quantized: real bars, a thin line would vanish
+                    ax.bar(levels, h[levels], width=4, color=color, alpha=0.5 if secondary else 0.9, label=legend)
+                    continue
                 ax.plot(x, h, color=color, label=legend, **style)
                 if name == "gray" and not secondary and not compare:
                     ax.fill_between(x, h, color=color, alpha=0.18, linewidth=0)
