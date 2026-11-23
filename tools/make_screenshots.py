@@ -217,6 +217,59 @@ def phase2(out: Path) -> None:
     win.close()
 
 
+PHASE3 = [
+    ("p3_01_components_count.png", "dark", "holes", [("escher.components", {"min_area": 50})]),
+    ("p3_02_hit_or_miss_grid.png", "dark", "holes", [("escher.hitmiss", {})]),
+    ("p3_03_skeleton.png", "dark", "holes", [("escher.skeleton", {})]),
+    ("p3_04_watershed_count.png", "dark", "discs", [("mondrian.watershed", {})]),
+    ("p3_05_region_growing.png", "dark", "low_contrast", [("mondrian.region", {"seed_x": 470, "seed_y": 380,
+                                                                                 "tolerance": 12})]),
+    ("p3_06_hough_circles.png", "dark", "discs", [("mondrian.hough", {"mode": "Circles"})]),
+    ("p3_07_channels_hsi.png", "dark", "wheel", [("matisse.channels", {"space": "HSI"})]),
+    ("p3_08_light_hue_segmentation.png", "light", "wheel", [("matisse.hue", {})]),
+    ("p3_09_pencil_sketch_steps.png", "dark", "tiling", [("botticelli.sketch", {"show_steps": True})]),
+]
+
+
+def phase3(out: Path) -> None:
+    for name, theme_key, sample, steps in PHASE3:
+        win = make_window(theme_key, (1440, 900))
+        scene(win, sample, steps)
+        win.grab().save(str(out / name))
+        win.close()
+    # Kernel plots: a 9×9 heat map with a hovered cell, and the median's unweighted neighbourhood.
+    from types import SimpleNamespace
+    parts = []
+    win = make_window("dark", (1440, 900))
+    scene(win, "discs", [("lab.unsharp", {"k": 9})])
+    ax = win.theory.plot.figure.axes[0]
+    win.theory.plot._motion(SimpleNamespace(inaxes=ax, xdata=4.0, ydata=4.0))
+    QApplication.processEvents()
+    parts.append((win.lesson_tabs.grab().toImage(), "9×9 kernel: heat map, value on hover"))
+    scene(win, "discs", [("filters.median", {"k": 5})])
+    parts.append((win.lesson_tabs.grab().toImage(), "Median: neighbourhood, no weights"))
+    compose(parts, theme.DARK.bg, theme.DARK.text, cols=1).save(str(out / "p3_10_kernel_views.png"))
+    win.close()
+    # Webcam live mode with a stand-in camera (the real one needs hardware).
+    win = make_window("dark", (1440, 900))
+
+    class Cam:
+        def read(self):
+            from core.samples import load_sample
+            return True, load_sample("discs")
+
+        def release(self):
+            pass
+
+    win.op_panel.select_op(R.get("mondrian.edges"))
+    dialog = win.open_webcam(Cam())
+    dialog.tick()
+    QApplication.processEvents()
+    dialog.grab().save(str(out / "p3_11_webcam_live.png"))
+    dialog.close()
+    win.close()
+
+
 def settle_keep(win: MainWindow) -> None:
     """Process events without re-fitting (keeps a zoom or wipe set by the scene)."""
     for _ in range(3):
@@ -267,6 +320,7 @@ def main() -> int:
     win.close()
     phase1(out)
     phase2(out)
+    phase3(out)
     print(f"Screenshots written to {out}")
     return 0
 

@@ -5,7 +5,7 @@ Bu dosya her aşamadan sonra güncellenir. Amaç: demoda her özelliği kendi c�
 **İçindekiler**
 1. Mimari
 2. İşlemler (A–F)
-3. Satır satır: üç temel algoritma
+3. Satır satır: beş temel algoritma
 4. Olası demo soruları
 
 ---
@@ -32,7 +32,12 @@ src/
 │   ├── histogram.py   E · histogram, istatistik, Equalization
 │   ├── morphology.py  F · Threshold, Erode, Dilate, Open, Close
 │   ├── caravaggio.py  Caravaggio Lab: log, dilimleme, bit düzlemleri, quantization, unsharp
-│   └── noise.py       Caravaggio Lab: gürültü ekleme
+│   ├── noise.py       Caravaggio Lab: gürültü ekleme
+│   ├── escher.py      Escher Lab: morfolojik algoritmalar (fill_holes, iskelet, sayım …)
+│   ├── mondrian.py    Mondrian Lab: segmentasyon (adaptive, kenarlar, Hough, region growing, watershed)
+│   ├── color.py       elle yazılmış BGR ↔ HSI dönüşümü
+│   ├── matisse.py     Matisse Lab: renk uzayları ve renk işlemleri
+│   └── botticelli.py  Botticelli Atelier: sanat efektleri
 └── app/               Qt arayüzü — registry'den otomatik üretilir
     ├── main_window.py pencere, menüler, araç çubuğu, dock'lar
     ├── op_flow.py     önizle / uygula / undo / redo / history akışı
@@ -87,6 +92,14 @@ Girdi görüntüsü **asla değiştirilmez**.
 - Görüntü ~4 MP'den büyükse işlem `QThreadPool`'daki bir işçide çalışır; durum çubuğunda "çalışıyor" çubuğu döner, arayüz donmaz.
 - **Nesil sayacı (generation):** her yeni istek sayacı bir artırır. Slider tekrar oynadığında eski önizlemenin sonucu gelirse, numarası eski olduğu için atılır. Yeni görüntü açmak, undo/redo ve Cancel de bekleyen işleri geçersiz kılar.
 
+### "Show code" artık gerçek kaynak (Phase 3)
+- Lab işlemlerinin kod örneği, uygulamanın çalıştırdığı **fonksiyonun kendi kaynağıdır** (`registry.source` → `inspect.getsource`), ardından parametrelerle bir çağrı satırı gelir. Gösterilen kod ile çalışan kod tanım gereği aynıdır.
+- Exe'de bu kaynakların bulunması için `ops/*.py` dosyaları veri olarak pakete eklenir. Selftest bunu kontrol eder.
+
+### Yeni parametre türleri (Phase 3)
+- **matrix:** tıklanan hücrelerden oluşan ızgara. Hit-or-miss'te 1 / · / −1, özel SE'de 1 / ·.
+- **Görüntüye tıklama:** region growing'in seed noktası, Original ya da Result'a tıklayarak seçilir (`Operation.click`). Koordinat kutularının aralığı 0..W−1 ve 0..H−1'dir.
+
 ### Dock'lar
 - **Histogram:** aktif paneli izler; Original'a tıklarsan Original'ın, Result'a tıklarsan Result'ın histogramı görünür (PDF'teki "Show histogram of current panel").
   - Y ekseni "% of pixels". Gri görüntüde tek eğri, renklide B/G/R eğrileri çizilir.
@@ -99,7 +112,8 @@ Girdi görüntüsü **asla değiştirilmez**.
 - **Theory grafiği** (sağ üst):
   - **Nokta işlemlerinde** canlı s = T(r) eğrisi; kesikli çizgi özdeşlik (s = r). Kontrast germede iki nokta sürüklenebilir; sürükleyince preset Manual'a geçer.
   - **Filtrelerde** çekirdek ızgarası, değerleriyle. Yumuşatma çekirdeklerinin toplamı 1'dir, ortalama parlaklık korunur. Türev çekirdeklerinin (Laplacian, Sobel) toplamı 0'dır, düz bölgede sonuç 0 olur.
-  - **Median'da** sadece pencere gösterilir: ağırlığı yoktur.
+  - **Median'da** "Neighbourhood k×k" gösterilir, hücrelere değer yazılmaz: median doğrusal değil, ağırlığı yoktur.
+  - 5×5'ten büyük çekirdeklerde sayı yazılmaz, ısı haritası çizilir; fareyle bir hücrenin üstüne gelince değeri başlıkta görünür.
   - **Morfolojide** yapısal eleman B (1 = B'nin parçası).
 - **History:** tüm adımlar; mevcut adım kalın, redo kısmı soluk.
 
@@ -285,11 +299,81 @@ Doğrusal filtreler bir çekirdeği (kernel) görüntü üzerinde kaydırır ve 
 - Tuz-biber gürültüsü birkaç pikseli tamamen 0 ya da 255 yapar. Ortalama bu aşırı değeri komşularına yayar; **median** ise onu tamamen atar.
 - **Tools → Filter Shoot-out** üçünü aynı k ile yan yana koyar ve her birinin Original'a göre PSNR'ını yazar. Örnek (tiling, %10 tuz-biber, k = 5): girdi 14.4 dB, mean 23.1 dB, Gaussian 23.1 dB, **median 33.1 dB**.
 
+### Escher Lab (Ch.4) — *"Where one shape ends, another begins."* — `src/ops/escher.py`
+
+| İşlem | Formül | Etki |
+|---|---|---|
+| Gradient / Top-hat / Black-hat | $(A\oplus B)-(A\ominus B)$, $A-(A\circ B)$, $(A\bullet B)-A$ | Kalın kenar çizgisi; opening'in sildiği küçük parlak ayrıntılar; closing'in doldurduğu küçük koyu ayrıntılar. Formül seçime göre değişir. |
+| Illumination Correction | $A + T_{hat} - B_{hat}$ | Küçük ayrıntıların kontrastı artar, yavaş değişen arka plan azalır. B ayrıntılardan büyük olmalı (31). |
+| Boundary Extraction | $A - (A\ominus B)$ | Erozyonun sildiği pikseller = sınır. |
+| Hole Filling | §3.4 | Dışarıdan ulaşılamayan arka plan = delik; doldurulur. |
+| Connected Components (count) | — | Her bağlı beyaz bölgeye renk ve numara verir; **minimum alanın altındakiler** koyu gri kalır ve sayılmaz (Assignment 1'deki hücre sayımı gibi). Sayı görüntünün sol üstünde, durum satırında ve Theory'de yazar. "Shapes with holes" örneğinde min alan 50 ile **7 nesne**, filtresiz 41. |
+| Convex Hull | — | Her nesneyi içine alan en küçük dışbükey şekil; aradaki alan girintileri gösterir. |
+| Hit-or-Miss | $A \circledast B$ | 3×3 desenin tam eşleşmesi: 1 = ön plan, −1 = arka plan, · = fark etmez. Varsayılan desen sol üst köşeleri bulur. |
+| Thinning | — | Bağlantıyı bozmadan kenar piksellerini soyar; tek piksellik çizgi kalır (Zhang–Suen / Guo–Hall). |
+| Morphological Skeleton | §3.5 | Lantuéjoul iskeleti: kopuk olabilir, ama şekil ondan geri kurulabilir. |
+| Custom SE | — | B'yi 5×5 ızgarada çiz; yatay bir çubuk sadece yatayda etki eder. |
+
+### Mondrian Lab (Ch.5) — *"Divide the canvas, find the order."* — `src/ops/mondrian.py`
+- **Adaptive Threshold:** her pikselin eşiği, çevresinin (Gaussian ağırlıklı) ortalaması eksi C. Eşit olmayan ışıkta Otsu'nun karanlık köşeyi tamamen siyah yaptığı yazı örneğinde köşe de doğru ayrılıyor (testte Otsu ortalaması < 20, adaptive > 230).
+- **Niblack / Sauvola:**
+  - $T = m + k\,s$ (Niblack)
+  - $T = m[1 + k(s/R - 1)]$ (Sauvola)
+
+  m ve s yerel ortalama ve standart sapma. Sauvola, Niblack'in arka plandaki gürültüyü büyütmesini frenler.
+- **Multi-Level Threshold:** iki eşik, üç sınıf (0 / 128 / 255). İki seviyeli Otsu bütün t1 < t2 çiftlerini dener ve $\sum \omega_k \mu_k^2$'yi en büyük yapanı seçer. Bu, sınıflar arası varyansı en büyük yapmakla aynıdır, çünkü $\mu_T$ sabit.
+- **Edge Detectors:**
+  - Roberts (2×2 köşegen), Prewitt (eşit ağırlık), Sobel ve Scharr (orta satıra daha çok ağırlık): $\sqrt{G_x^2+G_y^2}$.
+  - LoG: önce Gaussian, sonra Laplacian.
+  - Canny: kenar inceltme (non-maximum suppression) ve iki eşikli histerezis (T1 < T2).
+- **Hough:** her kenar pikseli, kendinden geçen bütün doğrulara (ρ, θ) ya da çemberlere (a, b, r) oy verir; çok oy alanlar çizilir. Diskler örneğinde **15 çember**.
+- **Region Growing:** görüntüye tıklanan seed'den başlar; değeri seed'in değerine τ'dan yakın olan **4- ya da 8-komşulara** yayılır (Ch.2 komşuluk). 8-komşulukta köşeden değen bölgeler de birleşir.
+- **Watershed:**
+  1. Eşiklemeden sonra birbirine değen diskler tek bir leke olur.
+  2. Mesafe dönüşümü (distance transform) her diskin merkezinde tepe yapar.
+  3. $D > \alpha \max D$ olan tepeler işaretçi (marker) olur.
+  4. Su baskını bu işaretçilerden başlar; baskınların buluştuğu yerler beyaz çizgilerdir.
+
+  Diskler örneğinde α = 0.65–0.80 arası **15 nesne** verir (varsayılan 0.7).
+
+### Matisse Lab (Ch.6) — *"Let color do the drawing."* — `src/ops/matisse.py`, `src/ops/color.py`
+- **HSI elle yazıldı** (OpenCV'de yok):
+  - $I = (R+G+B)/3$
+  - $S = 1 - 3\min(R,G,B)/(R+G+B)$
+  - $\theta = \arccos\frac{\frac12[(R-G)+(R-B)]}{\sqrt{(R-G)^2+(R-B)(G-B)}}$, $H = \theta$ eğer $B \le G$, değilse $360^\circ - \theta$
+  - Geri dönüş 120°'lik sektörlerle yapılır (RG, GB, BR). Gidiş-dönüş hatası 0; kırmızı 0°, yeşil 120°, mavi 240°.
+- **Channel Viewer:** RGB, HSV, HSI, Lab, YCrCb kanallarını 2×2 ızgarada gösterir. V, I, L, Y gri bir fotoğraf gibidir; H, a/b, Cr/Cb rengi taşır.
+- **Pseudo-Color:** gri seviyeleri renge çevirir. Colormap üç pürüzsüz transfer fonksiyonudur (eğride R, G, B çizgileri); intensity slicing aralığı eşit bantlara böler.
+- **Hue Segmentation:** renk tonuna göre seçim; ışık değişse de H pek değişmez. OpenCV'de H 0–179 aralığındadır (derece ÷ 2). "From" değeri "to"dan büyükse seçim kırmızının etrafından dolanır (wrap-around).
+- **Color Slicing:** bir prototip renge (R, G, B) küp ya da küre mesafesinde olan renkler kalır, diğerleri nötr gri olur.
+- **k-Means:** pikselleri Lab uzayında K kümeye ayırır; her pikseli kümesinin ortalama rengine boyar. Lab'da mesafe, gözün algısına RGB'den daha yakındır. Seed sabit, sonuç tekrarlanabilir.
+- **Gray-World:** sahnenin ortalamasının gri olduğunu varsayar; her kanalı, ortalaması genel ortalamaya eşit olacak şekilde ölçekler. Renk kaymasını (cast) giderir.
+- **Saturation & Brightness:** HSV'de S ve V çarpılır, H korunur.
+- **Skin Detection:** YCrCb'de $133 \le C_r \le 173$, $77 \le C_b \le 127$ kutusu. Parlaklık (Y) dikkate alınmaz; farklı parlaklıktaki ten aynı kutuya düşer.
+- **Equalization'da "I of HSI":** sadece I eşitlenir, H ve S korunur (Ch.6 slaytı).
+
+### Botticelli Atelier — *"Where operations become art."* — `src/ops/botticelli.py`
+- **Pencil Sketch:**
+  1. Gri.
+  2. Negatif.
+  3. Gaussian bulanıklık.
+  4. **Bölme:** gri / (255 − bulanık negatif), yani color dodge (Ch.2 görüntü bölme).
+
+  Düz yerlerde oran ~1, yani beyaz kâğıt; kenarlarda oran düşer, kalem çizgisi oluşur. "Show the steps" dört adımı 2×2 gösterir.
+- **Cartoon:** median (düz bölgeler, keskin kenarlar) → k-means ile K renk → adaptive eşikle kenarlar → maske ile birleştirme (AND).
+- **Pop-Art 2×2:** quantization (Ch.2) ve dört farklı colormap (pseudo-color, Ch.6).
+- **Emboss:** yönlü bir türev çekirdeği (ışığa doğru negatif, ters yönde pozitif) ve 128 gri taban. Işığa bakan kenarlar kabarık, diğerleri çökük görünür.
+
+### Webcam canlı modu (Tier 3)
+- Tools → Webcam Live Mode: seçili işlem kamera görüntüsüne ~30 kare/sn uygulanır (kareler en fazla 640 px genişliğe küçültülür).
+- Ağır işlemler (k-means, cartoon) canlıda çalıştırılmaz; **Snapshot → Original** ile kare ana pencereye alınır.
+- Kamera açılamazsa mesaj çıkar ve menü öğesi devre dışı kalır.
+
 ---
 
-## 3. Satır satır: üç temel algoritma
+## 3. Satır satır: beş temel algoritma
 
-Bu üç fonksiyon kursun elle yazılan çekirdek algoritmaları. Her satırın ne yaptığını ve formülün hangi terimine karşılık geldiğini bil.
+Bu beş fonksiyon kursun elle yazılan çekirdek algoritmaları (SPEC §9). Her satırın ne yaptığını ve formülün hangi terimine karşılık geldiğini bil.
 
 ### 3.1 `contrast_stretch` — `src/ops/intensity.py`
 
@@ -421,6 +505,75 @@ Seviyeler artık aralığa yayıldı; en çok bulunan seviye (50) aralığın or
 
 **OpenCV'nin `equalizeHist`'iyle farkı:** OpenCV CDF'yi, görüntüdeki en küçük seviye 0'a gidecek şekilde yeniden ölçekler: $(cdf - cdf_{min})/(MN - cdf_{min})$. Kitaptaki formülde en küçük seviye $255 \cdot p_r(r_{min})$'e gider. Sonuçlar çok yakın (testte ortalama fark 3 seviyenin altında); fark en çok karanlık uçta görülür.
 
+### 3.4 `fill_holes` — `src/ops/escher.py`
+
+**Fikir (Ch.4):** Delik, nesnenin içinde kalan ve **dışarıdan ulaşılamayan** arka plandır. Arka planı görüntünün kenarından su gibi doldurursak (flood fill) ulaşılamayan her yer bir deliktir. Slayttaki $X_k = (X_{k-1} \oplus B) \cap A^c$ yinelemesi de aynı şeyi yapar: bir noktadan başlayıp sadece arka plan içinde genişleyen bir küme. `floodFill` bu genişlemeyi tek seferde yapar.
+
+```python
+def fill_holes(binary):                                                        # (1)
+    h, w = binary.shape                                                        # (2)
+    padded = cv2.copyMakeBorder(binary, 1, 1, 1, 1, cv2.BORDER_CONSTANT, value=0)   # (3)
+    flood = padded.copy()                                                      # (4)
+    mask = np.zeros((h + 4, w + 4), np.uint8)                                  # (5)
+    cv2.floodFill(flood, mask, (0, 0), 255)                                    # (6)
+    holes = cv2.bitwise_not(flood)                                             # (7)
+    filled = cv2.bitwise_or(padded, holes)                                     # (8)
+    return filled[1:-1, 1:-1]                                                  # (9)
+```
+
+1. **(1)** Giriş ikili bir görüntü A: nesne 255, arka plan 0.
+2. **(2)** Boyutları alırız; maske boyutunu hesaplamak için lazım.
+3. **(3)** **1 piksellik siyah çerçeve ekleriz.** Neden: dolguyu (0, 0) köşesinden başlatacağız. Nesne o köşeye değiyorsa dolgu başlayamaz ve yanlış sonuç çıkar. Çerçeve, köşenin her zaman arka plan olmasını ve dış arka planın tek parça olmasını garanti eder.
+4. **(4)** `floodFill` görüntüyü yerinde değiştirir; asıl görüntü bozulmasın diye kopya üzerinde çalışırız.
+5. **(5)** OpenCV'nin `floodFill`'i, görüntüden her yönde 1 piksel büyük bir maske ister. Çerçeveli görüntü (h+2)×(w+2) olduğu için maske (h+4)×(w+4).
+6. **(6)** **Dış arka planı doldur:** (0, 0)'dan başlayıp birbirine bağlı bütün 0 pikselleri 255 yapar. Artık `flood`'da nesne de dış arka plan da beyaz; **sadece delikler siyah** kaldı.
+7. **(7)** **Tersini al:** delikler beyaz, geri kalan her şey siyah olur. Bu, deliklerin maskesi.
+8. **(8)** **Nesne VEYA delikler:** $A \cup \text{holes}$. Delikler artık nesnenin parçası.
+9. **(9)** Eklediğimiz çerçeveyi kırparız; çıktı girişle aynı boyutta.
+
+**Örnek:** halka şeklinde bir nesne (ortası boş çember). Dış dolgu halkanın içine giremez, çünkü halka duvar gibidir. Tersini alınca sadece iç daire beyaz kalır; OR ile halka dolu bir diske döner. Testte hem bu durum hem de köşeye değen bir nesne doğrulanıyor.
+
+### 3.5 `morph_skeleton` (Lantuéjoul) — `src/ops/escher.py`
+
+**Formül:** $S(A) = \bigcup_{k=0}^{K} S_k(A)$, $S_k(A) = (A \ominus kB) - (A \ominus kB) \circ B$. Burada $A \ominus kB$, A'nın B ile **k kez** aşındırılmış hâli; K, küme boşalmadan önceki son adım.
+
+```python
+def morph_skeleton(binary, se):                                              # (1)
+    skeleton = np.zeros_like(binary)                                         # (2)
+    eroded = binary.copy()                                                   # (3)
+    while cv2.countNonZero(eroded) > 0:                                      # (4)
+        opened = cv2.morphologyEx(eroded, cv2.MORPH_OPEN, se)                # (5)
+        skeleton = cv2.bitwise_or(skeleton, cv2.subtract(eroded, opened))    # (6)
+        smaller = cv2.erode(eroded, se)                                      # (7)
+        if np.array_equal(smaller, eroded):                                  # (8)
+            break                                                            # (9)
+        eroded = smaller                                                     # (10)
+    return skeleton                                                          # (11)
+```
+
+1. **(1)** A ikili görüntü, `se` yapısal eleman B (ör. 3×3 çarpı).
+2. **(2)** İskelet boş başlar (hepsi 0); her turda bir parça eklenecek ($\bigcup$).
+3. **(3)** `eroded` = $A \ominus kB$. k = 0'da A'nın kendisi; kopya üzerinde çalışırız.
+4. **(4)** Küme boşalana kadar dön ($A \ominus kB = \emptyset$ olunca K'yı geçtik demektir).
+5. **(5)** **Opening:** $(A \ominus kB) \circ B$. Açma, B'nin sığdığı "kalın" kısımları korur, B'nin sığmadığı ince uçları ve köşeleri siler.
+6. **(6)** **$S_k$ = aşınmış küme − onun açılmışı:** açmanın sildiği pikseller, o kalınlıktaki şeklin "orta çizgisi" ve uçlarıdır. `subtract` doymalıdır (negatif çıkmaz). Bunları iskelete OR ile ekleriz: $\bigcup$.
+7. **(7)** Bir sonraki k için kümeyi bir kez daha aşındır: $A \ominus (k+1)B$.
+8. **(8)–(9)** **Güvenlik kontrolü:** OpenCV erozyonda görüntünün dışını "sonsuz parlak" sayar. Bu yüzden tüm görüntüyü kaplayan bir küme hiç küçülmez ve döngü sonsuza gider. Erozyon hiçbir şeyi değiştirmediyse dururuz. Bu hatayı testler yakaladı; tekdüze bir görüntü ile deneniyor.
+9. **(10)** Kümeyi güncelle ve devam et.
+10. **(11)** Bütün $S_k$'ların birleşimi = iskelet.
+
+**Sayısal örnek:** 5×7'lik bir dikdörtgen, B = 3×3 çarpı.
+
+| k | $\lvert A \ominus kB \rvert$ | İskelete eklenen |
+|---|---|---|
+| 0 | 35 px | 4 px (köşeler) |
+| 1 | 15 px | 4 px |
+| 2 | 3 px | 3 px (orta çizgi) |
+
+Sonuç, köşegenlerle orta çizgiden oluşan klasik "X" şekli. Dikdörtgenin orta ekseni (medial axis) budur.
+
+**Thinning ile farkı:** Thinning her zaman bağlı ve tek piksel kalınlığında bir çizgi verir. Lantuéjoul iskeleti kopuk olabilir, ama $S_k$'lar ve k değerleri saklanırsa şekil ondan geri kurulabilir: $A = \bigcup_k S_k \oplus kB$.
+
 ---
 
 ## 4. Olası demo soruları (kısa cevaplar)
@@ -467,3 +620,17 @@ Seviyeler artık aralığa yayıldı; en çok bulunan seviye (50) aralığın or
 24. **"Çekirdeklerin toplamı neden bazen 1, bazen 0?"** — Yumuşatma (mean, Gaussian) ağırlıklı ortalamadır, toplam 1 parlaklığı korur. Türev çekirdeklerinde (Laplacian, Sobel) toplam 0'dır, böylece düz bölgede cevap 0 olur.
 25. **"Arayüz büyük görüntüde neden donmuyor?"** — 4 MP üstü işler arka plandaki bir iş parçacığında çalışıyor. Nesil sayacı, slider tekrar oynayınca gelen eski sonuçları atıyor.
 26. **"Pipeline dosyası ne içeriyor?"** — İşlem adları ve parametreleri (JSON). Görüntü içermiyor; aynı adımlar başka görüntülere ya da bir klasördeki bütün görüntülere uygulanabiliyor.
+
+**Phase 3: Lab'lar**
+
+27. **"Delik doldurmada neden önce 1 piksel çerçeve ekliyorsun?"** — Dolguyu (0, 0) köşesinden başlatıyorum. Nesne köşeye değiyorsa dolgu başlayamaz; çerçeve köşenin hep arka plan olmasını sağlar.
+28. **"İskelet ile thinning arasındaki fark ne?"** — Thinning bağlı, tek piksellik bir çizgi verir. Lantuéjoul iskeleti kopuk olabilir ama şekil ondan geri kurulabilir.
+29. **"Bağlı bileşen sayımında minimum alan neden gerekli?"** — Eşiklemeden kalan tek tük gürültü noktaları da birer "nesne" sayılır. Örnekte filtresiz 41, min alan 50 ile 7 nesne.
+30. **"4- ve 8-komşuluk farkı?"** — 8-komşulukta köşeden değen pikseller de bağlı sayılır. Region growing ve bağlı bileşenlerde sonucu değiştirir (testte 25 piksel yerine 50).
+31. **"Watershed değen nesneleri nasıl ayırıyor?"** — Mesafe dönüşümü her nesnenin merkezinde tepe yapar; tepeler işaretçi olur, su baskını bu işaretçilerden başlar ve baskınların buluştuğu yer sınır çizgisidir.
+32. **"Adaptive eşik neden yazı örneğinde çalışıyor?"** — Eşik her piksel için kendi çevresinden hesaplanıyor; karanlık köşede eşik de düşüyor.
+33. **"Canny neden Sobel'den temiz?"** — Kenar inceltme (non-maximum suppression) tek piksel kalınlık verir; iki eşikli histerezis zayıf kenarları sadece güçlü kenarlara bağlıysa tutar.
+34. **"HSI'yi neden elle yazdın?"** — OpenCV'de HSI dönüşümü yok; slayttaki formülleri (θ, S, I ve 120°'lik sektörlerle geri dönüş) uyguladım. Gidiş-dönüş hatası 0.
+35. **"Renkli görüntüde neden Lab'da k-means?"** — Lab'da iki renk arasındaki mesafe, gözün algıladığı farka RGB'den daha yakın; kümeler daha anlamlı oluyor.
+36. **"OpenCV'de hue neden 0–179?"** — 8 bit 255'e kadar sayabilir; 360 derece sığmadığı için açı ikiye bölünür.
+37. **"Pencil sketch'te bölme ne işe yarıyor?"** — gri / (255 − bulanık negatif). Düz yerlerde oran ~1 (beyaz kâğıt), kenarlarda oran düşer, kalem çizgisi oluşur.

@@ -332,7 +332,10 @@ def watershed_split(img: np.ndarray, alpha: float, invert: bool) -> tuple[np.nda
     colors = rng.integers(70, 256, (n + 2, 3)).astype(np.uint8)
     colors[1] = 0
     out = cv2.addWeighted(color, 0.4, colors[np.clip(markers, 0, n + 1)], 0.6, 0)
-    out[markers == -1] = (255, 255, 255)       # watershed lines
+    lines = markers == -1                      # watershed lines (OpenCV also marks the image border: skip it)
+    lines[[0, -1], :] = False
+    lines[:, [0, -1]] = False
+    out[lines] = (255, 255, 255)
     return out, n - 1
 
 

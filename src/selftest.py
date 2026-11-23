@@ -102,6 +102,16 @@ def _check_mathtext() -> str:
     return f"{len(formulas)} formulas"
 
 
+def _check_snippets() -> str:
+    """Every op's code must be available: Lab ops print their real source via inspect.getsource,
+    which in the frozen exe needs the ops/*.py files shipped as data."""
+    from core import registry as R
+    for op in R.all_ops():
+        if op.code is not None:
+            assert len(op.code(op.defaults())) > 10, op.id
+    return f"{sum(op.code is not None for op in R.all_ops())} snippets"
+
+
 def _check_gui() -> str:
     from PySide6.QtCore import QSettings
     from PySide6.QtWidgets import QApplication
@@ -148,6 +158,7 @@ def run_selftest(report_path: str | os.PathLike) -> int:
     for op in R.all_ops():
         rep.check(f"op {op.id}", _op_check(op, images))
     rep.check("mathtext formulas", _check_mathtext)
+    rep.check("Show code snippets (op sources bundled)", _check_snippets)
     rep.check("Qt main window (offscreen)", _check_gui)
 
     total = len(rep.lines)

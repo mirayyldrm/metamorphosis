@@ -23,12 +23,14 @@ Python 3.14 (Homebrew on macOS, python.org 64-bit on Windows; fallback 3.12 per 
 ## Architecture
 - `src/core/` — no Qt. `registry.py` (Param/Section/Operation, `register`, `run`), `state.py` (Result timeline: undo/redo/history), `io.py` (unicode-safe read/write), `samples.py` (procedural samples, fixed seed), `pipeline.py` (JSON pipelines, batch), `quality.py` (MSE/PSNR, filter shoot-out), `utils.py`.
 - `src/ops/` — pure functions `fn(img, **params) -> new uint8 image`, one module per topic; importing a module registers its operations (`ops.load_all()` fixes the order). Only `ops.load_all()` should import op modules; helpers used by the UI live in `core/`.
-- `src/app/` — Qt UI generated from the registry: `main_window.py` (widgets) + mixins `op_flow.py` (preview/apply/undo), `compare.py` (view modes), `pipeline_actions.py`, `file_actions.py`; `op_panel.py`/`op_tree.py`/`param_form.py`; `image_view.py` (zoom/pan, pixel grid, ViewSync); `worker.py` (thread pool for heavy ops); `docks/` (theory + curve/kernel plot, histogram, history, inspector); `dialogs/shootout.py`.
+- `src/app/` — Qt UI generated from the registry: `main_window.py` (widgets) + mixins `op_flow.py` (preview/apply/undo), `compare.py` (view modes), `pipeline_actions.py`, `file_actions.py`; `op_panel.py`/`op_tree.py`/`param_form.py`; `image_view.py` (zoom/pan, pixel grid, ViewSync); `worker.py` (thread pool for heavy ops); `docks/` (theory + curve/kernel plot, histogram, history, inspector); `dialogs/` (shoot-out, webcam).
 - `src/selftest.py` — used to verify the frozen exe.
 
 ## Conventions
 - Adding an operation = pure function + one `register(Operation(...))` + a test. Formulas are matplotlib mathtext and follow the slides; `tests/test_core.py` renders every one (mathtext lacks e.g. `\bmod`, `\&`).
 - Values an op computes itself (Otsu T, preset points) use `Param(found=True)` + the same key in `info`, so the UI shows them.
+- Lab ops show their real implementation: `code=lambda p: source(helper, fn, call=...)`. Such functions must be self-contained (only `cv2`, `np` and the helpers passed to `source`); the .spec ships `ops/*.py` so this works in the exe. Never `import` an ops module from `app/` or `core/` (it would register ops out of order).
+- Loops over morphology (`while countNonZero(...)`) need a no-change guard: OpenCV erosion never shrinks a set that fills the image.
 - `Operation.code` snippets must assign `result`, run as-is on `img`, and use only OpenCV **4.x** calls (the slides' version); `tests/test_code_snippets.py` enforces this. Add new `cv2` names to its allowlist only after checking they exist in 4.x.
 - Internal images: uint8, H×W (gray) or H×W×3 (BGR). Never modify the input image.
 - Flip naming follows the slides: Flip H = `cv2.flip(img, 0)` (upside-down), Flip V = `cv2.flip(img, 1)` (mirror).
