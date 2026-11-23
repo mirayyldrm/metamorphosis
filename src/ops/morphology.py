@@ -163,7 +163,7 @@ def _morph(op_id: str, name: str, formula: str, summary: str, cv_op: str, toolti
     register(Operation(id=f"morph.{op_id}", name=name, section="F", chapter=CHAPTER_M, formula=formula,
                        summary=summary, params=SE_PARAMS, fn=fn, input_kind="binary", code=code, tooltip=tooltip,
                        kernel=lambda p: structuring_element(p["shape"], p["size"]),
-                       kernel_note="structuring element B (1 = part of B)"))
+                       kernel_kind="se", kernel_note="Structuring element B (black = 1, part of B)."))
 
 
 _morph("erode", "Erode", r"$A \ominus B = \{\, z \mid (B)_z \subseteq A \,\}$",

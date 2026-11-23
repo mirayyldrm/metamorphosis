@@ -34,7 +34,7 @@ def psnr(a: np.ndarray, b: np.ndarray) -> float:
 
 
 def quality_text(reference: np.ndarray | None, img: np.ndarray | None) -> str:
-    """'PSNR 28.4 dB · MSE 94.2' against the reference, or '' when they can't be compared."""
+    """'PSNR vs Original 28.4 dB · MSE 94.2' against the reference, or '' when they can't be compared."""
     if reference is None or img is None:
         return ""
     pair = comparable(reference, img)
@@ -42,8 +42,8 @@ def quality_text(reference: np.ndarray | None, img: np.ndarray | None) -> str:
         return ""
     m = mse(*pair)
     if m == 0:
-        return "identical to Original"
-    return f"PSNR {psnr(*pair):.1f} dB · MSE {m:.1f}"
+        return "PSNR vs Original: identical"
+    return f"PSNR vs Original {psnr(*pair):.1f} dB · MSE {m:.1f}"
 
 
 def filter_shootout(img: np.ndarray, reference: np.ndarray | None, k: int = 5) -> list[tuple[str, np.ndarray, float | None]]:

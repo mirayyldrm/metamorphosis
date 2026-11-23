@@ -254,12 +254,14 @@ class TheoryPanel(QWidget):
                 note = "Dashed line: identity s = r." + (" Dragging switches to Manual." if handles else "")
             elif op.kernel is not None:
                 k = op.kernel(params)
-                binary = op.kernel_note.startswith("structuring")
-                title = f"{'B' if binary else 'Kernel'} {k.shape[0]}×{k.shape[1]}"
-                if not binary and not op.kernel_note:
+                size = f"{k.shape[0]}×{k.shape[1]}"
+                title = {"se": f"B {size}", "window": f"Neighbourhood {size}"}.get(op.kernel_kind, f"Kernel {size}")
+                if op.kernel_kind == "weights":
                     title += f"   (sum = {k.sum():.3g})"
-                self.plot.show_kernel(k, title, binary=binary)
+                self.plot.show_kernel(k, title, kind=op.kernel_kind)
                 note = op.kernel_note
+                if op.kernel_kind == "weights" and max(k.shape) > 5:
+                    note = (note + " " if note else "") + "Hover a cell to read its weight."
             else:
                 self.plot_box.setVisible(False)
                 return

@@ -15,7 +15,7 @@ from PySide6.QtWidgets import QSizePolicy, QVBoxLayout, QWidget
 from app.theme import ThemeColors
 
 CURVE_COLORS = {"B": "#5B8DEF", "G": "#5DBB63", "R": "#E5534B"}
-GRID_VALUES_MAX = 9  # write the numbers into the cells up to 9×9
+GRID_VALUES_MAX = 5  # write the numbers into the cells up to 5×5; bigger kernels: hover a cell
 
 
 class MathPlot(QWidget):
@@ -33,6 +33,9 @@ class MathPlot(QWidget):
         lay.setContentsMargins(0, 0, 0, 0)
         lay.addWidget(self.canvas)
         self._handles: list[tuple[float, float]] = []
+        self._kernel: np.ndarray | None = None
+        self._kernel_title = ""
+        self._title = None
         self._dragging: int | None = None
         self._last: tuple[str, tuple] | None = None
         self.canvas.mpl_connect("button_press_event", self._press)
@@ -47,6 +50,7 @@ class MathPlot(QWidget):
 
     def show_curve(self, curves: dict[str, np.ndarray], accent: str, handles: list[tuple[float, float]] = ()) -> None:
         self._last = ("show_curve", (curves, accent, handles))
+        self._kernel = None
         self._accent = accent
         self._handles = list(handles)
         ax = self._axes()
@@ -69,25 +73,39 @@ class MathPlot(QWidget):
         self.figure.subplots_adjust(left=0.19, right=0.96, top=0.88, bottom=0.2)
         self.canvas.draw_idle()
 
-    def show_kernel(self, kernel: np.ndarray, title: str, binary: bool = False) -> None:
-        self._last = ("show_kernel", (kernel, title, binary))
+    def show_kernel(self, kernel: np.ndarray, title: str, kind: str = "weights") -> None:
+        """kind: "weights" (filter kernel), "se" (structuring element) or "window" (median: no weights).
+
+        Values are written into the cells only up to 5×5; larger kernels are a heat map
+        whose values appear when the mouse hovers a cell.
+        """
+        self._last = ("show_kernel", (kernel, title, kind))
         self._handles = []
         ax = self._axes()
         k = np.asarray(kernel, dtype=np.float64)
-        signed = k.min() < 0
-        lim = float(np.abs(k).max()) or 1.0
-        cmap = "Greys" if binary else ("RdBu_r" if signed else "viridis")
-        vmin, vmax = (0, 1) if binary else ((-lim, lim) if signed else (0, lim))
-        ax.imshow(k, cmap=cmap, vmin=vmin, vmax=vmax, interpolation="nearest")
-        if max(k.shape) <= GRID_VALUES_MAX:
-            for (y, x), v in np.ndenumerate(k):
-                text = f"{int(v)}" if binary or float(v).is_integer() else f"{v:.3f}".rstrip("0")
-                t = (v - vmin) / ((vmax - vmin) or 1)
-                ax.text(x, y, text, ha="center", va="center", fontsize=7 if max(k.shape) > 5 else 8,
-                        color=_cell_text_color(t, binary, signed))
+        self._kernel, self._kernel_title = (k if kind == "weights" else None), title
+        if kind == "window":  # an unweighted neighbourhood: just the cells
+            ax.imshow(np.zeros_like(k), cmap="Greys", vmin=0, vmax=1, interpolation="nearest")
+            ax.set_xticks(np.arange(-0.5, k.shape[1]), minor=True)
+            ax.set_yticks(np.arange(-0.5, k.shape[0]), minor=True)
+            ax.grid(which="minor", color=self._colors.muted, linewidth=0.8)
+            ax.tick_params(which="minor", length=0)
+            vmin = vmax = 0
+        else:
+            binary = kind == "se"
+            signed = k.min() < 0
+            lim = float(np.abs(k).max()) or 1.0
+            cmap = "Greys" if binary else ("RdBu_r" if signed else "viridis")
+            vmin, vmax = (0, 1) if binary else ((-lim, lim) if signed else (0, lim))
+            ax.imshow(k, cmap=cmap, vmin=vmin, vmax=vmax, interpolation="nearest")
+            if max(k.shape) <= GRID_VALUES_MAX:
+                for (y, x), v in np.ndenumerate(k):
+                    text = f"{int(v)}" if binary or float(v).is_integer() else f"{v:.3f}".rstrip("0")
+                    t = (v - vmin) / ((vmax - vmin) or 1)
+                    ax.text(x, y, text, ha="center", va="center", fontsize=8, color=_cell_text_color(t, binary, signed))
         ax.set_xticks([])
         ax.set_yticks([])
-        ax.set_title(title, color=self._colors.muted, fontsize=8)
+        self._title = ax.set_title(title, color=self._colors.muted, fontsize=8)
         self.figure.subplots_adjust(left=0.05, right=0.95, top=0.88, bottom=0.05)
         self.canvas.draw_idle()
 
@@ -115,6 +133,9 @@ class MathPlot(QWidget):
         self._dragging = self._nearest(event)
 
     def _motion(self, event) -> None:
+        if self._dragging is None and self._kernel is not None:
+            self._hover_kernel(event)
+            return
         if self._dragging is None or event.inaxes is None or event.xdata is None:
             return
         r = int(np.clip(round(event.xdata), 0, 255))
@@ -123,6 +144,18 @@ class MathPlot(QWidget):
 
     def _release(self, _event) -> None:
         self._dragging = None
+
+    def _hover_kernel(self, event) -> None:
+        """Show the weight under the mouse in the title (big kernels have no numbers in the cells)."""
+        k = self._kernel
+        text = self._kernel_title
+        if event.inaxes is not None and event.xdata is not None:
+            x, y = int(round(event.xdata)), int(round(event.ydata))
+            if 0 <= y < k.shape[0] and 0 <= x < k.shape[1]:
+                text = f"{self._kernel_title}   ·   [{y}, {x}] = {k[y, x]:.4g}"
+        if text != self._title.get_text():
+            self._title.set_text(text)
+            self.canvas.draw_idle()
 
 
 def _is_step(s: np.ndarray) -> bool:

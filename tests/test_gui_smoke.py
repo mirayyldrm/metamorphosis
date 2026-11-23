@@ -228,7 +228,7 @@ def test_kernel_and_se_views(window):
     window.op_panel.select_op(R.get("filters.gaussian"))
     assert window.theory.plot._last[0] == "show_kernel"
     window.op_panel.select_op(R.get("morph.open"))
-    assert window.theory.plot._last[0] == "show_kernel" and "structuring" in window.theory.plot_note.text()
+    assert window.theory.plot._last[0] == "show_kernel" and "Structuring" in window.theory.plot_note.text()
     window.op_panel.select_op(R.get("basics.flip_h"))
     assert not window.theory.plot_box.isVisible()
 
@@ -266,10 +266,10 @@ def test_split_and_difference_views(window, qapp):
 
 def test_psnr_in_the_status_bar(window):
     window.load_sample("checker")
-    assert window.sb_quality.text() == "identical to Original"
+    assert window.sb_quality.text() == "PSNR vs Original: identical"
     noise = R.get("lab.noise")
     window.apply(noise, noise.defaults())
-    assert window.sb_quality.text().startswith("PSNR ") and "dB" in window.sb_quality.text()
+    assert window.sb_quality.text().startswith("PSNR vs Original ") and "dB" in window.sb_quality.text()
 
 
 def test_pixel_grid_and_inspector(window, qapp):
@@ -336,3 +336,21 @@ def test_filter_shootout_median_wins_on_salt_and_pepper(window):
 def test_caravaggio_lab_order_is_stable():
     names = [op.name for op in R.by_section("caravaggio")]
     assert names[0] == "Log Transform" and names[-1] == "Add Noise"
+
+
+
+def test_big_kernels_are_heat_maps_with_hover_and_median_is_a_neighbourhood(window):
+    from types import SimpleNamespace
+    window.load_sample("discs")
+    unsharp = R.get("lab.unsharp")
+    window.op_panel.select_op(unsharp)
+    window.op_panel.set_params({"k": 9})
+    plot = window.theory.plot
+    ax = plot.figure.axes[0]
+    assert len(ax.texts) == 0 and "Hover" in window.theory.plot_note.text()       # no numbers in a 9×9 grid
+    plot._motion(SimpleNamespace(inaxes=ax, xdata=4.0, ydata=4.0))
+    assert "[4, 4] =" in plot._title.get_text()                                  # value on hover
+    window.op_panel.select_op(R.get("filters.median"))
+    assert plot._title.get_text().startswith("Neighbourhood 5×5") and len(plot.figure.axes[0].texts) == 0
+    window.op_panel.select_op(R.get("filters.mean"))
+    assert plot._title.get_text().startswith("Kernel 5×5") and len(plot.figure.axes[0].texts) == 25

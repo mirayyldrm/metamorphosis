@@ -66,7 +66,8 @@ register(Operation(
     summary="Nonlinear (order-statistics) filter: sorts the k×k neighbourhood and takes the middle value. "
             "Isolated salt-and-pepper pixels never reach the middle, so they vanish while edges stay sharp.",
     params=(_k(3),), fn=median_filter,
-    kernel=lambda p: np.ones((p["k"], p["k"])), kernel_note="window only: the median has no weights",
+    kernel=lambda p: np.ones((p["k"], p["k"])), kernel_kind="window",
+    kernel_note="Nonlinear: no weights. The k×k values are sorted and the middle one is the output.",
     code=lambda p: f"result = cv2.medianBlur(img, {p['k']})",
     tooltip="Median filter (best for salt-and-pepper noise)",
 ))

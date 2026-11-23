@@ -493,6 +493,10 @@ These override anything below that conflicts with them. Don't ask about them aga
 - **Tier 3 scope:** only webcam live mode, disabled when there's no camera. **No HTML report.** The Ctrl+K search box in the operations panel (§5) stays; the separate Tier 3 command palette is not built.
 - **Lab taglines:** Miray writes them. When each Lab is built, Claude offers 2–3 options.
   - Caravaggio Lab: *"Reveal what the shadows hide."*
+  - Escher Lab: *"Where one shape ends, another begins."*
+  - Mondrian Lab: *"Divide the canvas, find the order."*
+  - Matisse Lab: *"Let color do the drawing."*
+  - Botticelli Atelier: *"Where operations become art."*
 - **Python:** 3.14 on both machines, provided every package installs and the macOS frozen selftest passes. Otherwise fall back to 3.12.
 - **Sample images** are generated at runtime with a fixed seed, not stored as files. A 7th sample, "Square → hexagon tiling", was added.
 - **Phase 0 checkpoint (23 Nov):**
@@ -503,6 +507,12 @@ These override anything below that conflicts with them. Don't ask about them aga
   - The bottom docks are not draggable (Qt 6.12 tab-bar bug); they can be shown or hidden from View → Docks.
   - PySide6-Essentials, WebP quality 100 = lossless and the persistent matplotlib font cache are accepted.
   - **GitHub:** a private repository holds the code; the CI workflow builds the Windows exe on every push to `main`.
+- **Phase 2 checkpoint (Miray):**
+  - Kernels larger than 5×5 are heat maps without numbers; hovering a cell shows its weight.
+  - The median filter's plot is a "Neighbourhood k×k" with no weights.
+  - The status bar says "PSNR vs Original".
+  - Escher Lab's connected components gets a minimum-area filter and shows the object count clearly.
+  - `docs/WINDOWS_TEST_TR.md`: a 10–15 minute manual test checklist for the Windows exe (Turkish).
 - **Phase 1 checkpoint:**
   - Histogram Equalization has parameters (method, color channel), so it is applied with Apply, not on click.
   - Threshold defaults to Otsu. Sobel is one operation whose Output choice is X (default), Y, magnitude or direction.

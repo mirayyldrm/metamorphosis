@@ -104,10 +104,14 @@ SECTIONS: tuple[Section, ...] = (
     Section("F", "F · Morphological Operations", "Ch.4–5 · Thresholding & morphology", "Escher", ESCHER, "required"),
     Section("caravaggio", "Caravaggio Lab", "Ch.3 · Light & filters", "Caravaggio", CARAVAGGIO, "labs",
             tagline="Reveal what the shadows hide."),
-    Section("escher", "Escher Lab", "Ch.4 · Morphology", "Escher", ESCHER, "labs"),
-    Section("mondrian", "Mondrian Lab", "Ch.5 · Segmentation", "Mondrian", MONDRIAN, "labs"),
-    Section("matisse", "Matisse Lab", "Ch.6 · Color", "Matisse", MATISSE, "labs"),
-    Section("botticelli", "Botticelli Atelier", "Art effects from course operations", "Botticelli", BOTTICELLI, "labs"),
+    Section("escher", "Escher Lab", "Ch.4 · Morphology", "Escher", ESCHER, "labs",
+            tagline="Where one shape ends, another begins."),
+    Section("mondrian", "Mondrian Lab", "Ch.5 · Segmentation", "Mondrian", MONDRIAN, "labs",
+            tagline="Divide the canvas, find the order."),
+    Section("matisse", "Matisse Lab", "Ch.6 · Color", "Matisse", MATISSE, "labs",
+            tagline="Let color do the drawing."),
+    Section("botticelli", "Botticelli Atelier", "Art effects from course operations", "Botticelli", BOTTICELLI, "labs",
+            tagline="Where operations become art."),
 )
 _SECTIONS_BY_ID = {s.id: s for s in SECTIONS}
 
@@ -135,7 +139,9 @@ class Operation:
     drag: Callable[[np.ndarray, dict, int, int, int], dict] | None = None
     # params -> 2-D array: the filter kernel or structuring element shown in the Theory dock
     kernel: Callable[[dict], np.ndarray] | None = None
-    kernel_note: str = ""  # e.g. "nonlinear: no weights" for the median filter
+    kernel_note: str = ""  # one line under the kernel plot
+    # "weights" = filter kernel, "se" = structuring element, "window" = neighbourhood without weights (median)
+    kernel_kind: Literal["weights", "se", "window"] = "weights"
     # (params merged with the last run's info) -> equivalent Python/OpenCV snippet that assigns `result`
     code: Callable[[dict], str] | None = None
     # (input image, params) -> values shown after a run: Otsu T, the affine matrix, used points, ...
