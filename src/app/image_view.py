@@ -37,6 +37,7 @@ class ImageView(QGraphicsView):
 
     hovered = Signal(int, int)  # image (x, y); (-1, -1) when outside
     pressed = Signal()
+    clicked = Signal(int, int)  # a click (not a drag) on image pixel (x, y)
     zoomChanged = Signal(float)
     viewChanged = Signal()      # the user zoomed or panned (used to sync the other panel)
     fitRequested = Signal()     # in fit mode and the image or viewport size changed
@@ -196,7 +197,19 @@ class ImageView(QGraphicsView):
 
     def mousePressEvent(self, event) -> None:  # noqa: N802
         self.pressed.emit()
+        self._press_pos = event.position()
         super().mousePressEvent(event)
+
+    def mouseReleaseEvent(self, event) -> None:  # noqa: N802
+        super().mouseReleaseEvent(event)
+        start = getattr(self, "_press_pos", None)
+        if start is None or self._size is None or event.button() != Qt.MouseButton.LeftButton:
+            return
+        if (event.position() - start).manhattanLength() <= 3:  # a click, not a pan
+            pt = self.mapToScene(event.position().toPoint())
+            x, y = math.floor(pt.x()), math.floor(pt.y())
+            if 0 <= x < self._size[0] and 0 <= y < self._size[1]:
+                self.clicked.emit(x, y)
 
     def mouseMoveEvent(self, event) -> None:  # noqa: N802
         super().mouseMoveEvent(event)

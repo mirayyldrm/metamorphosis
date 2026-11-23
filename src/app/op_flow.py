@@ -22,6 +22,8 @@ log = logging.getLogger(__name__)
 
 
 def _fmt(v) -> str:
+    if isinstance(v, tuple) and v and isinstance(v[0], tuple):
+        return f"{len(v)}×{len(v[0])} grid"
     if isinstance(v, float):
         return f"{v:.0f}" if v.is_integer() else f"{v:.2f}"
     return str(v)

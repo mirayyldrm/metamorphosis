@@ -138,6 +138,9 @@ def stylesheet(c: ThemeColors) -> str:
     #OpTitle {{ font-size: 15px; font-weight: 600; }}
     #EmptyTitle {{ font-size: 16px; font-weight: 600; }}
     #SidePanel, #TheoryPanel {{ background: {c.panel}; }}
+    QPushButton#MatrixCell {{ padding: 0; border-radius: 4px; font-weight: 600; }}
+    QPushButton#MatrixCell[level="1"] {{ background: {c.text}; color: {c.panel}; }}
+    QPushButton#MatrixCell[level="-1"] {{ background: {c.canvas}; color: {c.muted}; border-color: {c.muted}; }}
     """ + accent_rules(c.accent)
 
 

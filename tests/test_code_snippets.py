@@ -28,11 +28,13 @@ OPENCV4_FUNCTIONS = {
     "split", "merge", "magnitude", "cartToPolar", "minMaxLoc", "meanStdDev", "floodFill",
     "connectedComponents", "connectedComponentsWithStats", "findContours", "drawContours", "convexHull",
     "distanceTransform", "watershed", "Canny", "HoughLinesP", "HoughCircles", "kmeans", "applyColorMap",
-    "inRange", "ximgproc",
+    "inRange", "ximgproc", "copyMakeBorder", "countNonZero", "putText", "rectangle", "circle", "line",
+    "contourArea", "boundingRect", "polylines", "fillPoly", "getTextSize", "setRNGSeed", "HoughLines",
+    "pyrMeanShiftFiltering", "Canny", "bilateralFilter", "cvtColor", "addWeighted", "absdiff",
 }
 # Constant families that exist in 4.x (COLOR_BGR2GRAY, ROTATE_180, INTER_LINEAR, ...).
 OPENCV4_CONSTANT = re.compile(r"^(COLOR|ROTATE|INTER|BORDER|THRESH|MORPH|NORM|CV|IMREAD|IMWRITE|COLORMAP|"
-                              r"ADAPTIVE|CC|RETR|CHAIN|DIST|HOUGH|KMEANS|TERM|FILLED|LINE|FLOODFILL)_")
+                              r"ADAPTIVE|CC|RETR|CHAIN|DIST|HOUGH|KMEANS|TERM|FILLED|LINE|FLOODFILL|FONT)_")
 
 OPS = [op for op in R.all_ops() if op.code is not None]
 

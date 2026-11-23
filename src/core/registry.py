@@ -7,6 +7,8 @@ This module has no Qt imports.
 
 from __future__ import annotations
 
+import inspect
+import textwrap
 import time
 from dataclasses import dataclass, field
 from typing import Any, Callable, Literal
@@ -37,8 +39,10 @@ class Param:
     scale: Literal["linear", "log"] = "linear"  # slider mapping for float params
     # Enabled only while another parameter has one of these values, e.g. ("mode", ("Manual",)).
     active_when: tuple[str, tuple[Any, ...]] | None = None
-    # Range follows the image: "width" -> [-W, W], "height" -> [-H, H] (min/max are the hard limits).
-    bound: Literal["width", "height"] | None = None
+    # Range follows the image: "width" -> [-W, W], "height" -> [-H, H]; "x" -> [0, W-1], "y" -> [0, H-1]
+    # (min/max stay the hard limits).
+    bound: Literal["width", "height", "x", "y"] | None = None
+    levels: tuple[int, ...] = ()  # allowed cell values of a "matrix" param, in click order
     # While inactive, the operation computes this value itself and reports it in `info` under the same key
     # (e.g. Otsu's T); the form, status bar and History then show the value that was found.
     found: bool = False
@@ -64,6 +68,14 @@ class Param:
             return int(v)
         if self.kind == "float":
             return float(self._clamp(float(value)))
+        if self.kind == "matrix":
+            m = tuple(tuple(int(v) for v in row) for row in value)
+            n = len(self.default)
+            if len(m) != n or any(len(row) != n for row in m):
+                raise ValueError(f"{self.label}: expected a {n}×{n} grid")
+            if self.levels and any(v not in self.levels for row in m for v in row):
+                raise ValueError(f"{self.label}: cells must be one of {self.levels}")
+            return m
         return value
 
     def _clamp(self, v: float) -> float:
@@ -148,6 +160,7 @@ class Operation:
     info: Callable[[np.ndarray, dict], dict] | None = None
     tooltip: str = ""
     hist_compare: bool = False  # selecting it switches the histogram to Original + Result with CDF
+    click: tuple[str, str] | None = None  # (x key, y key): clicking the image sets these params (e.g. a seed)
     formula_for: Callable[[dict], str] | None = None  # params -> formula, when it depends on a choice
 
     def formula_of(self, params: dict[str, Any] | None) -> str:
@@ -232,6 +245,14 @@ def by_section(section_id: str) -> list[Operation]:
 
 def section(section_id: str) -> Section:
     return _SECTIONS_BY_ID[section_id]
+
+
+def source(*fns: Callable, call: str) -> str:
+    """'Show code' from the real implementation: the functions' source followed by `call`.
+
+    The frozen exe ships the ops/*.py files as data so this also works there (see the .spec).
+    """
+    return "\n\n".join(textwrap.dedent(inspect.getsource(fn)).rstrip() for fn in fns) + "\n\n" + call
 
 
 def run(op: Operation, img: np.ndarray, params: dict[str, Any] | None = None) -> OpResult:

@@ -32,7 +32,8 @@ a = Analysis(
     [str(SRC / "main.py")],
     pathex=[str(SRC)],
     binaries=[],
-    datas=[],
+    # The op sources are shipped as data: "Show code" prints the real implementation (inspect.getsource).
+    datas=[(str(SRC / "ops" / "*.py"), "ops")],
     hiddenimports=[],
     hookspath=[],
     # Only bundle the matplotlib backends we use (mathtext renders through Agg).

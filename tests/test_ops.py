@@ -314,3 +314,47 @@ def test_dragging_a_stretch_point_switches_to_manual():
     img = np.linspace(70, 160, 64 * 64).reshape(64, 64).astype(np.uint8)
     change = op.drag(img, op.defaults(), 1, 200, 240)
     assert change == {"preset": "Manual", "r1": 70, "s1": 0, "r2": 200, "s2": 240}
+
+
+# ----- Escher Lab ---------------------------------------------------------------------
+from ops import escher  # noqa: E402
+
+
+def test_fill_holes_fills_a_ring_and_works_at_the_corner():
+    import cv2
+    ring = np.zeros((40, 40), np.uint8)
+    cv2.circle(ring, (20, 20), 12, 255, -1)
+    cv2.circle(ring, (20, 20), 6, 0, -1)
+    filled = escher.fill_holes(ring)
+    assert filled[20, 20] == 255 and filled[0, 0] == 0
+    corner = np.zeros((20, 20), np.uint8)
+    corner[:10, :10] = 255                                   # object touches pixel (0, 0)
+    corner[3:6, 3:6] = 0                                     # hole inside it
+    assert escher.fill_holes(corner)[4, 4] == 255 and escher.fill_holes(corner)[15, 15] == 0
+
+
+def test_skeleton_is_thin_inside_the_object_and_terminates_on_full_images():
+    img = np.zeros((40, 60), np.uint8)
+    img[10:30, 5:55] = 255
+    skel = escher.morph_skeleton(img, escher.make_se("Cross", 3))
+    assert 0 < np.count_nonzero(skel) < np.count_nonzero(img) / 5
+    assert np.all(img[skel > 0] == 255)                      # the skeleton lies inside A
+    full = np.full((10, 10), 255, np.uint8)                  # erosion never shrinks it: must still stop
+    escher.morph_skeleton(full, escher.make_se("Rect", 3))
+
+
+def test_component_count_ignores_specks_below_the_minimum_area():
+    from core.samples import load_sample
+    img = load_sample("holes")                               # 6 shapes, one split by a thin line, + specks
+    assert escher.count_objects(img, 8, 50)[1] == 7
+    assert escher.count_objects(img, 8, 0)[1] > 7            # without the filter the specks count too
+    info = R.get("escher.components").info(img, {"connectivity": "8", "min_area": 50})
+    assert info["Objects"] == 7 and "7 objects" in info["_note"]
+
+
+def test_hit_or_miss_finds_the_top_left_corner():
+    import cv2
+    img = np.zeros((20, 20), np.uint8)
+    img[5:15, 5:15] = 255
+    hits = cv2.morphologyEx(img, cv2.MORPH_HITMISS, np.array(escher.CORNER, dtype=np.int32))
+    assert list(zip(*np.nonzero(hits))) == [(5, 5)]

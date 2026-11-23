@@ -6,8 +6,8 @@ import math
 from typing import Any, Callable
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtWidgets import (QCheckBox, QComboBox, QDoubleSpinBox, QGridLayout, QLabel, QSlider, QSpinBox,
-                               QWidget)
+from PySide6.QtWidgets import (QCheckBox, QComboBox, QDoubleSpinBox, QGridLayout, QLabel, QPushButton, QSlider,
+                               QSpinBox, QWidget)
 
 from core.registry import Operation, Param
 
@@ -28,6 +28,58 @@ def float_slider_mapping(p: Param) -> tuple[Callable[[float], int], Callable[[in
     step = p.step or 0.01
     ticks = round((hi - lo) / step)
     return (lambda v: round((v - lo) / step)), (lambda i: lo + i * step), ticks
+
+
+class MatrixEditor(QWidget):
+    """n×n grid of buttons; clicking a cell cycles through the param's levels (e.g. 1 → 0 → −1)."""
+
+    def __init__(self, p: Param, changed: Callable[[], None], parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.p, self._changed = p, changed
+        self.levels = p.levels or (0, 1)
+        n = len(p.default)
+        grid = QGridLayout(self)
+        grid.setSpacing(2)
+        grid.setContentsMargins(0, 0, 0, 0)
+        self.cells: list[list[QPushButton]] = []
+        for r in range(n):
+            row = []
+            for c in range(n):
+                b = QPushButton()
+                b.setFixedSize(28, 28)
+                b.setObjectName("MatrixCell")
+                b.clicked.connect(lambda _=False, r=r, c=c: self._cycle(r, c))
+                grid.addWidget(b, r, c)
+                row.append(b)
+            self.cells.append(row)
+        grid.setColumnStretch(n, 1)
+        self._value = p.default
+        self._paint()
+
+    def _cycle(self, r: int, c: int) -> None:
+        values = [list(row) for row in self._value]
+        values[r][c] = self.levels[(self.levels.index(values[r][c]) + 1) % len(self.levels)]
+        self._value = tuple(tuple(row) for row in values)
+        self._paint()
+        self._changed()
+
+    def _paint(self) -> None:
+        labels = {1: "1", 0: "·", -1: "−1"}
+        for r, row in enumerate(self._value):
+            for c, v in enumerate(row):
+                cell = self.cells[r][c]
+                cell.setText(labels.get(v, str(v)))
+                cell.setProperty("level", str(v))
+                cell.style().unpolish(cell)
+                cell.style().polish(cell)
+
+    def value(self) -> tuple[tuple[int, ...], ...]:
+        return self._value
+
+    def set_value(self, value) -> None:
+        self._value = self.p.coerce(value)
+        self._paint()
+        self._changed()
 
 
 class ParamForm(QWidget):
@@ -75,6 +127,12 @@ class ParamForm(QWidget):
             self._grid.addWidget(widgets[0], self._row, 0, 1, 2)
             self._widgets[p.key] = list(widgets)
             self._row += 1
+            return
+        if p.kind == "matrix":  # label row, then the clickable grid
+            self._grid.addWidget(label, self._row, 0, 1, 2)
+            self._grid.addWidget(widgets[0], self._row + 1, 0, 1, 2)
+            self._row += 2
+            self._widgets[p.key] = [label, *widgets]
             return
         if p.kind == "choice":
             self._grid.addWidget(label, self._row, 0)
@@ -135,6 +193,11 @@ class ParamForm(QWidget):
             self._get[p.key] = box.isChecked
             self._set[p.key] = box.setChecked
             widgets = (box,)
+        elif p.kind == "matrix":
+            grid = MatrixEditor(p, self._emit)
+            self._get[p.key] = grid.value
+            self._set[p.key] = grid.set_value
+            widgets = (grid,)
         elif p.kind == "choice":
             combo = QComboBox()
             combo.addItems(list(p.choices))
@@ -148,11 +211,14 @@ class ParamForm(QWidget):
         self._set[p.key](p.default)
 
     def set_image_size(self, w: int, h: int) -> None:
-        """Image-dependent ranges, e.g. translation dx ∈ [−W, W]."""
+        """Image-dependent ranges: translation dx ∈ [−W, W]; a seed point x ∈ [0, W − 1]."""
         for p in self.op.params:
             if p.key in self._ranges:
-                extent = w if p.bound == "width" else h
-                self._ranges[p.key](-extent, extent)
+                if p.bound in ("x", "y"):
+                    self._ranges[p.key](0, (w if p.bound == "x" else h) - 1)
+                else:
+                    extent = w if p.bound == "width" else h
+                    self._ranges[p.key](-extent, extent)
 
     def _update_active(self) -> None:
         values = self.values()

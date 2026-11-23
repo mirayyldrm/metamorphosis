@@ -122,6 +122,7 @@ class MainWindow(CompareMixin, PipelineActionsMixin, OperationFlowMixin, FileAct
             panel.activated.connect(lambda p=panel: self._set_active(p))
             panel.view.hovered.connect(self._hovered)
             panel.view.zoomChanged.connect(self._zoom_changed)
+            panel.view.clicked.connect(self._image_clicked)
         self.view_sync = ViewSync((self.original_panel.view, self.result_panel.view), self)
         self.view_sync.set_enabled(self.act_sync.isChecked())
         self.result_panel.split_slider.valueChanged.connect(lambda _: self._show_result())
@@ -270,6 +271,14 @@ class MainWindow(CompareMixin, PipelineActionsMixin, OperationFlowMixin, FileAct
 
     def actual_size(self) -> None:
         self.view_sync.actual_size_all()
+
+    def _image_clicked(self, x: int, y: int) -> None:
+        """Ops that take a point (region growing's seed) get it from a click on the image."""
+        op = self.op_panel._op
+        if op is not None and op.click is not None:
+            kx, ky = op.click
+            self.op_panel.set_params({kx: x, ky: y})
+            self.statusBar().showMessage(f"{op.name}: point set to ({x}, {y})", 4000)
 
     def _toggle_sync(self, on: bool) -> None:
         self.view_sync.set_enabled(on)
