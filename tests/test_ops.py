@@ -358,3 +358,50 @@ def test_hit_or_miss_finds_the_top_left_corner():
     img[5:15, 5:15] = 255
     hits = cv2.morphologyEx(img, cv2.MORPH_HITMISS, np.array(escher.CORNER, dtype=np.int32))
     assert list(zip(*np.nonzero(hits))) == [(5, 5)]
+
+
+# ----- Mondrian Lab ---------------------------------------------------------------------
+from ops import mondrian  # noqa: E402
+
+
+def test_adaptive_threshold_handles_uneven_light_where_otsu_fails():
+    import cv2
+    from core.samples import load_sample
+    text = load_sample("text")
+    _, otsu = cv2.threshold(text, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
+    adaptive = mondrian.adaptive_threshold(text, "Gaussian", 31, 10.0, False)
+    corner = (slice(400, None), slice(520, None))             # the dark bottom-right paper
+    assert otsu[corner].mean() < 20 and adaptive[corner].mean() > 230
+
+
+def test_two_level_otsu_separates_three_modes():
+    rng = np.random.default_rng(0)
+    img = np.clip(rng.choice([50, 128, 200], (80, 80)) + rng.normal(0, 6, (80, 80)), 0, 255).astype(np.uint8)
+    t1, t2 = mondrian.two_thresholds(img)
+    assert 50 < t1 < 128 < t2 < 200
+    assert set(np.unique(mondrian.three_classes(img, t1, t2))) == {0, 128, 255}
+
+
+def test_watershed_and_hough_count_the_touching_discs():
+    from core.samples import load_sample
+    discs = load_sample("discs")                              # 5 × 3 discs that touch or overlap
+    assert mondrian.watershed_split(discs, 0.7, False)[1] == 15
+    assert mondrian.hough_circles(discs, 60, 30, 20, 90)[1] == 15
+
+
+def test_region_growing_respects_tolerance_and_connectivity():
+    img = np.zeros((30, 30), np.uint8)
+    img[5:10, 5:10] = 100
+    img[10:15, 10:15] = 100                                   # touches the first square only at a corner
+    four = mondrian.region_grow(img, (6, 6), 10, 4)
+    eight = mondrian.region_grow(img, (6, 6), 10, 8)
+    assert np.count_nonzero(four) == 25 and np.count_nonzero(eight) == 50
+    assert np.count_nonzero(mondrian.region_grow(img, (6, 6), 100, 4)) == 30 * 30   # τ covers everything
+
+
+def test_canny_is_binary_and_gradient_kernels_are_right():
+    from core.samples import load_sample
+    edges = mondrian.detect_edges(load_sample("discs"), "Canny", 50, 150, 2.0)
+    assert set(np.unique(edges)) <= {0, 255}
+    assert mondrian.edge_kernels("Prewitt")[0].tolist() == [[-1, 0, 1]] * 3
+    assert mondrian.edge_kernels("Roberts")[0].shape == (2, 2)

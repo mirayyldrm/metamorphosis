@@ -354,3 +354,13 @@ def test_big_kernels_are_heat_maps_with_hover_and_median_is_a_neighbourhood(wind
     assert plot._title.get_text().startswith("Neighbourhood 5×5") and len(plot.figure.axes[0].texts) == 0
     window.op_panel.select_op(R.get("filters.mean"))
     assert plot._title.get_text().startswith("Kernel 5×5") and len(plot.figure.axes[0].texts) == 25
+
+
+def test_clicking_the_image_sets_the_region_growing_seed(window):
+    window.load_sample("low_contrast")
+    op = R.get("mondrian.region")
+    window.op_panel.select_op(op)
+    window.original_panel.view.clicked.emit(123, 45)
+    values = window.op_panel.params()
+    assert (values["seed_x"], values["seed_y"]) == (123, 45)
+    assert window.op_panel._form.sliders["seed_x"].maximum() == 639   # x ∈ [0, W − 1]

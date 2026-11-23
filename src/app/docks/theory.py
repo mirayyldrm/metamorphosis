@@ -252,8 +252,7 @@ class TheoryPanel(QWidget):
                 handles = op.handles(img, params) if op.handles and img is not None else []
                 self.plot.show_curve(curves, accent, handles)
                 note = "Dashed line: identity s = r." + (" Dragging switches to Manual." if handles else "")
-            elif op.kernel is not None:
-                k = op.kernel(params)
+            elif op.kernel is not None and (k := op.kernel(params)) is not None:
                 size = f"{k.shape[0]}×{k.shape[1]}"
                 title = {"se": f"B {size}", "window": f"Neighbourhood {size}"}.get(op.kernel_kind, f"Kernel {size}")
                 if op.kernel_kind == "weights":
