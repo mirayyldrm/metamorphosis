@@ -8,14 +8,16 @@ from pathlib import Path
 import cv2
 from PySide6.QtCore import QLocale, QSettings, Qt
 from PySide6.QtGui import QAction, QActionGroup, QKeySequence, QPixmap, QShortcut
-from PySide6.QtWidgets import (QApplication, QDockWidget, QHBoxLayout, QLabel, QMainWindow, QMenu, QMessageBox, QSizePolicy,
+from PySide6.QtWidgets import (QApplication, QComboBox, QDockWidget, QHBoxLayout, QLabel, QMainWindow, QMenu, QMessageBox, QSizePolicy,
                                QTabWidget, QWidget)
 
 from app import theme
-from app.docks.theory import TheoryPanel, placeholder
+from app.docks.theory import TheoryPanel
 from app.empty_state import empty_state, result_placeholder
 from app.docks.histogram import HistogramPanel
 from app.docks.history import HistoryPanel
+from app.docks.inspector import InspectorPanel
+from app.compare import VIEW_MODES, CompareMixin
 from app.file_actions import FileActionsMixin
 from app.op_flow import OperationFlowMixin
 from app.icon import app_icon, draw_strip
@@ -29,7 +31,7 @@ APP_NAME = "Metamorphosis"
 APP_TITLE = "Metamorphosis — COMP 4360 Image Lab"
 
 
-class MainWindow(OperationFlowMixin, FileActionsMixin, QMainWindow):
+class MainWindow(CompareMixin, OperationFlowMixin, FileActionsMixin, QMainWindow):
     def __init__(self, settings: QSettings | None = None) -> None:
         super().__init__()
         locale = QLocale(QLocale.Language.English, QLocale.Country.UnitedStates)
@@ -118,6 +120,7 @@ class MainWindow(OperationFlowMixin, FileActionsMixin, QMainWindow):
             panel.view.zoomChanged.connect(self._zoom_changed)
         self.view_sync = ViewSync((self.original_panel.view, self.result_panel.view), self)
         self.view_sync.set_enabled(self.act_sync.isChecked())
+        self.result_panel.split_slider.valueChanged.connect(lambda _: self._show_result())
         host = QWidget()
         row = QHBoxLayout(host)
         row.setContentsMargins(6, 6, 6, 0)
@@ -157,8 +160,8 @@ class MainWindow(OperationFlowMixin, FileActionsMixin, QMainWindow):
         self.history = HistoryPanel(self.colors)
         self.history.jumpRequested.connect(self.jump_to)
         self.analysis_tabs.addTab(self.histogram, "Histogram")
-        self.analysis_tabs.addTab(placeholder("Pixel values of both panels under the cursor appear here."),
-                                  "Pixel Inspector")
+        self.inspector = InspectorPanel(self.colors)
+        self.analysis_tabs.addTab(self.inspector, "Pixel Inspector")
         self.lesson_tabs = QTabWidget()
         self.lesson_tabs.setDocumentMode(True)
         self.lesson_tabs.addTab(self.theory, "Theory")
@@ -189,6 +192,9 @@ class MainWindow(OperationFlowMixin, FileActionsMixin, QMainWindow):
         m.addActions([self.act_reset, self.act_rebase])
         m = mb.addMenu("&View")
         m.addActions([self.act_fit, self.act_100, self.act_sync])
+        vm = m.addMenu("View Mode")
+        for mode in VIEW_MODES:
+            vm.addAction(mode, lambda mode=mode: self.set_view_mode(mode))
         m.addSeparator()
         tm = m.addMenu("Theme")
         tm.addActions([self.act_dark, self.act_light])
@@ -208,6 +214,12 @@ class MainWindow(OperationFlowMixin, FileActionsMixin, QMainWindow):
         tb.addActions([self.act_undo, self.act_redo, self.act_reset])
         tb.addSeparator()
         tb.addActions([self.act_fit, self.act_100, self.act_sync])
+        tb.addSeparator()
+        self.view_combo = QComboBox()
+        self.view_combo.addItems(VIEW_MODES)
+        self.view_combo.setToolTip("Side by side, a wipe between Original and Result, or their difference |O − R|")
+        self.view_combo.currentTextChanged.connect(self.set_view_mode)
+        tb.addWidget(self.view_combo)
         spacer = QWidget()
         spacer.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
         tb.addWidget(spacer)
@@ -221,7 +233,9 @@ class MainWindow(OperationFlowMixin, FileActionsMixin, QMainWindow):
         self.sb_cursor = QLabel("")
         self.sb_zoom = QLabel("")
         self.sb_last = QLabel("")
-        for w in (self.sb_size, self.sb_cursor, self.sb_zoom, self.sb_last):
+        self.sb_quality = QLabel("")
+        self.sb_quality.setToolTip("Result compared with the Original (same size only)")
+        for w in (self.sb_size, self.sb_cursor, self.sb_zoom, self.sb_quality, self.sb_last):
             sb.addPermanentWidget(w)
         sb.showMessage("Ready — open an image (Ctrl+O), drop one here, or load a sample.")
 
@@ -252,7 +266,7 @@ class MainWindow(OperationFlowMixin, FileActionsMixin, QMainWindow):
     def set_theme(self, key: str) -> None:
         self.colors = theme.THEMES[key]
         theme.apply_theme(QApplication.instance(), self.colors)
-        for w in (self.op_panel, self.theory, self.history, self.histogram):
+        for w in (self.op_panel, self.theory, self.history, self.histogram, self.inspector):
             w.set_colors(self.colors)
         (self.act_dark if key == "dark" else self.act_light).setChecked(True)
         self._update_theme_button()

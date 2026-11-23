@@ -242,3 +242,43 @@ def test_stretch_preset_shows_the_points_it_used(window):
     values = window.op_panel.params()
     assert (values["r1"], values["r2"]) == (r1, r2) and "found" in window.op_panel._form._labels["r1"].text()
     assert f"r1={r1}" in window.sb_last.text() and f"r2={r2}" in window.sb_last.text()
+
+
+def test_split_and_difference_views(window, qapp):
+    import cv2
+    window.load_sample("low_contrast")
+    window.apply_instant(R.get("intensity.negative"))
+    o, r = window.state.original, window.state.current
+    window.set_view_mode("Split (wipe)")
+    qapp.processEvents()
+    shown = window.result_panel.view._array
+    x = round(o.shape[1] * window.result_panel.split_slider.value() / 100)
+    assert not window.original_panel.isVisibleTo(window)
+    assert np.array_equal(shown[:, :x], o[:, :x]) and np.array_equal(shown[:, x:], r[:, x:])
+    window.result_panel.split_slider.setValue(20)
+    assert window.result_panel.view._divider == round(o.shape[1] * 0.2)
+    window.set_view_mode("Difference |O − R|")
+    assert np.array_equal(window.result_panel.view._array, cv2.absdiff(o, r))
+    assert window.original_panel.isVisibleTo(window) and "|ORIGINAL − RESULT|" == window.result_panel.title.text()
+    window.set_view_mode("Side by side")
+    assert np.array_equal(window.result_panel.view._array, r)
+
+
+def test_psnr_in_the_status_bar(window):
+    window.load_sample("checker")
+    assert window.sb_quality.text() == "identical to Original"
+    noise = R.get("lab.noise")
+    window.apply(noise, noise.defaults())
+    assert window.sb_quality.text().startswith("PSNR ") and "dB" in window.sb_quality.text()
+
+
+def test_pixel_grid_and_inspector(window, qapp):
+    window.load_sample("wheel")
+    view = window.result_panel.view
+    view.set_view(40.0)                       # values are written into the pixels from 32×
+    qapp.processEvents()
+    assert not window.grab().isNull()
+    window.analysis_tabs.setCurrentWidget(window.inspector)
+    window._hovered(215, 240)
+    table, value = window.inspector.tables["Original"]
+    assert table.item(2, 2).text() != "" and value.text().startswith("RGB(")

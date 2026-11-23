@@ -101,7 +101,7 @@ class OperationFlowMixin:
         if res is None:
             return
         self._preview = (op, params, res)
-        self.result_panel.set_image(res.image)
+        self._show_result()
         self.histogram.set_images(self.state.original, res.image)
         self._show_run(op, res)
         self.sb_last.setText(f"Preview: {describe_run(op, res)}")
@@ -167,7 +167,7 @@ class OperationFlowMixin:
 
     def _result_changed(self) -> None:
         current = self.state.current
-        self.result_panel.set_image(current)
+        self._show_result()
         self.history.set_entries(self.state.entries(), self.state.index)
         self.histogram.set_images(self.state.original, current)
         self.theory.set_input(current)
@@ -188,5 +188,8 @@ class OperationFlowMixin:
         if x < 0 or not self.state.has_image:
             self.sb_cursor.setText("")
             return
+        result = self.shown_result()
         self.sb_cursor.setText(f"x={x}, y={y}   Original {pixel_text(self.state.original, x, y)}"
-                               f"   Result {pixel_text(self.shown_result(), x, y)}")
+                               f"   Result {pixel_text(result, x, y)}")
+        if self.analysis_tabs.currentWidget() is self.inspector:
+            self.inspector.show_pixel(x, y, self.state.original, result)

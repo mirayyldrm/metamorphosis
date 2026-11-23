@@ -325,18 +325,3 @@ def snippet(op: Operation, params: dict[str, Any], info: dict[str, Any] | None =
         return ""
     prefix = GRAY_NOTE if op.input_kind != "any" else ""
     return prefix + op.code({**params, **(info or {})})
-
-
-def placeholder(text: str) -> QWidget:
-    """Simple centered caption for docks whose content arrives in a later phase."""
-    w = QWidget()
-    w.setObjectName("TheoryPanel")
-    lay = QVBoxLayout(w)
-    label = QLabel(text)
-    label.setObjectName("Muted")
-    label.setWordWrap(True)
-    label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-    lay.addStretch(1)
-    lay.addWidget(label)
-    lay.addStretch(1)
-    return w

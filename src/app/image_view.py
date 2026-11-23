@@ -6,14 +6,15 @@ import math
 
 import cv2
 import numpy as np
-from PySide6.QtCore import QObject, QPointF, QRectF, Qt, Signal
-from PySide6.QtGui import QImage, QPainter, QPixmap
+from PySide6.QtCore import QObject, QPointF, QRect, QRectF, Qt, Signal
+from PySide6.QtGui import QColor, QFont, QImage, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (QFrame, QGraphicsPixmapItem, QGraphicsScene, QGraphicsView, QHBoxLayout, QLabel,
-                               QStackedWidget, QVBoxLayout, QWidget)
+                               QSlider, QStackedWidget, QVBoxLayout, QWidget)
 
 from core.utils import describe
 
 MIN_ZOOM, MAX_ZOOM = 0.02, 64.0
+GRID_ZOOM, VALUE_ZOOM = 16.0, 32.0  # pixel borders from 16×, pixel values from 32× (Ch.1: an image is a matrix)
 
 
 def to_qimage(img: np.ndarray) -> QImage:
@@ -48,7 +49,11 @@ class ImageView(QGraphicsView):
         self._scene.addItem(self._item)
         self.fit_mode = True
         self._size: tuple[int, int] | None = None
+        self._array: np.ndarray | None = None
+        self._divider: float | None = None
+        self.divider_color = "#6C9A8B"
         self._quiet = False  # True while the view is changed programmatically
+        self.setViewportUpdateMode(QGraphicsView.ViewportUpdateMode.FullViewportUpdate)  # grid redraws on pan
         self.setDragMode(QGraphicsView.DragMode.ScrollHandDrag)
         self.setTransformationAnchor(QGraphicsView.ViewportAnchor.AnchorUnderMouse)
         self.setResizeAnchor(QGraphicsView.ViewportAnchor.AnchorViewCenter)
@@ -65,6 +70,7 @@ class ImageView(QGraphicsView):
     def set_image(self, img: np.ndarray) -> None:
         """Show `img`. Keeps the current zoom unless in fit mode or the size changed."""
         pix = QPixmap.fromImage(to_qimage(img))
+        self._array = img
         new_size = (pix.width(), pix.height())
         self._quiet = True
         self._item.setPixmap(pix)
@@ -78,6 +84,58 @@ class ImageView(QGraphicsView):
 
     def zoom(self) -> float:
         return self.transform().m11()
+
+    def set_divider(self, x: float | None) -> None:
+        """Vertical line at image column x (split / wipe view); None hides it."""
+        self._divider = x
+        self.viewport().update()
+
+    def drawForeground(self, painter: QPainter, rect: QRectF) -> None:  # noqa: N802
+        if self._size is None:
+            return
+        w, h = self._size
+        if self._divider is not None:
+            pen = QPen(QColor(self.divider_color), 2)
+            pen.setCosmetic(True)
+            painter.setPen(pen)
+            painter.drawLine(QPointF(self._divider, 0), QPointF(self._divider, h))
+        z = self.zoom()
+        if z < GRID_ZOOM or self._array is None:
+            return
+        x0, y0 = max(0, math.floor(rect.left())), max(0, math.floor(rect.top()))
+        x1, y1 = min(w, math.ceil(rect.right())), min(h, math.ceil(rect.bottom()))
+        pen = QPen(QColor(128, 128, 128, 160), 1)
+        pen.setCosmetic(True)
+        painter.setPen(pen)
+        for x in range(x0, x1 + 1):
+            painter.drawLine(QPointF(x, y0), QPointF(x, y1))
+        for y in range(y0, y1 + 1):
+            painter.drawLine(QPointF(x0, y), QPointF(x1, y))
+        if z >= VALUE_ZOOM:
+            self._draw_values(painter, x0, y0, x1, y1, z)
+
+    def _draw_values(self, painter: QPainter, x0: int, y0: int, x1: int, y1: int, z: float) -> None:
+        """Write each pixel's value inside it (gray: one number; color: R, G, B on three lines)."""
+        img = self._array
+        color = img.ndim == 3
+        painter.save()
+        painter.resetTransform()  # draw in screen pixels so the text doesn't scale with the zoom
+        font = QFont()
+        font.setPixelSize(max(7, int(z / (4.2 if color else 3.2))))
+        painter.setFont(font)
+        for y in range(y0, y1):
+            for x in range(x0, x1):
+                v = img[y, x]
+                if color:
+                    b, g, r = (int(c) for c in v[:3])
+                    text, lum = f"{r}\n{g}\n{b}", 0.299 * r + 0.587 * g + 0.114 * b
+                else:
+                    text, lum = str(int(v)), float(v)
+                painter.setPen(QColor("black" if lum > 128 else "white"))
+                tl = self.mapFromScene(QPointF(x, y))
+                br = self.mapFromScene(QPointF(x + 1, y + 1))
+                painter.drawText(QRect(tl, br), Qt.AlignmentFlag.AlignCenter, text)
+        painter.restore()
 
     def center(self) -> QPointF:
         """Scene (= image pixel) point at the middle of the viewport."""
@@ -175,7 +233,8 @@ class ViewSync(QObject):
             self.fit_all()
 
     def _shown(self) -> list[ImageView]:
-        return [v for v in self.views if v.has_image]
+        # Hidden panels (the Original during the split view) don't take part in the common scale.
+        return [v for v in self.views if v.has_image and v.isVisibleTo(v.window())]
 
     def _follow(self, src: ImageView) -> None:
         if not self.enabled:
@@ -220,10 +279,19 @@ class ImagePanel(QFrame):
         self.title.setObjectName("PanelTitle")
         self.info = QLabel("")
         self.info.setObjectName("PanelInfo")
+        self._title = title.upper()
+        # Wipe position for the split view (shown only in that mode).
+        self.split_slider = QSlider(Qt.Orientation.Horizontal)
+        self.split_slider.setRange(0, 100)
+        self.split_slider.setValue(50)
+        self.split_slider.setFixedWidth(160)
+        self.split_slider.setToolTip("Move the wipe: Original on the left, Result on the right")
+        self.split_slider.setVisible(False)
         header = QHBoxLayout()
         header.setContentsMargins(12, 8, 12, 6)
         header.addWidget(self.title)
         header.addStretch(1)
+        header.addWidget(self.split_slider)
         header.addWidget(self.info)
         self.view = ImageView()
         self.view.pressed.connect(self.activated)
@@ -244,6 +312,10 @@ class ImagePanel(QFrame):
         self.stack.setCurrentIndex(1)
         self.view.set_image(img)
         self.info.setText(describe(img))
+
+    def set_title(self, text: str | None = None) -> None:
+        """Panel caption; None restores the default ('ORIGINAL' / 'RESULT')."""
+        self.title.setText(text.upper() if text else self._title)
 
     def set_active(self, active: bool) -> None:
         self.setProperty("active", active)
