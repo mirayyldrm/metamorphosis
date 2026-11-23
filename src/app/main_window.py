@@ -20,6 +20,7 @@ from app.docks.inspector import InspectorPanel
 from app.compare import VIEW_MODES, CompareMixin
 from app.file_actions import FileActionsMixin
 from app.op_flow import OperationFlowMixin
+from app.pipeline_actions import PipelineActionsMixin
 from app.icon import app_icon, draw_strip
 from app.image_view import ImagePanel, ViewSync
 from app.op_panel import OperationPanel
@@ -31,7 +32,7 @@ APP_NAME = "Metamorphosis"
 APP_TITLE = "Metamorphosis — COMP 4360 Image Lab"
 
 
-class MainWindow(CompareMixin, OperationFlowMixin, FileActionsMixin, QMainWindow):
+class MainWindow(CompareMixin, PipelineActionsMixin, OperationFlowMixin, FileActionsMixin, QMainWindow):
     def __init__(self, settings: QSettings | None = None) -> None:
         super().__init__()
         locale = QLocale(QLocale.Language.English, QLocale.Country.UnitedStates)
@@ -184,6 +185,17 @@ class MainWindow(CompareMixin, OperationFlowMixin, FileActionsMixin, QMainWindow
         m.addMenu(self._samples_menu())
         m.addSeparator()
         m.addActions([self.act_save, self.act_save_as])
+        m.addSeparator()
+        pm = m.addMenu("Pipeline")
+        pm.setToolTipsVisible(True)
+        for text, slot, tip in (
+                ("Export Pipeline…", self.export_pipeline, "Save the History steps (after the last Reset) as JSON"),
+                ("Import Pipeline…", self.import_pipeline, "Apply a saved pipeline to the current Result"),
+                ("Apply Pipeline to Another Image…", self.apply_pipeline_to_image,
+                 "Open another image and replay the current pipeline on it"),
+                ("Batch Process Folder…", self.batch_pipeline,
+                 "Apply the current pipeline to every image in a folder")):
+            pm.addAction(text, slot).setToolTip(tip)
         m.addSeparator()
         m.addAction(self.act_exit)
         m = mb.addMenu("&Edit")

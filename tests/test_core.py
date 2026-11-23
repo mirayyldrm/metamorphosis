@@ -208,3 +208,50 @@ def test_threshold_formula_follows_the_method():
     assert "arg" in op.formula_of({"method": "Otsu"})
     assert "mu_1(T_k)" in op.formula_of({"method": "Iterative (Ch.5)"})
     assert len(op.all_formulas()) == 3
+
+
+# ----- pipelines ---------------------------------------------------------------
+def test_pipeline_from_history_json_roundtrip_and_replay(color, tmp_path):
+    from core import pipeline as P
+    st = ImageState()
+    st.load(color, "x")
+    img = color
+    for op_id, params in (("intensity.gamma", {"gamma": 0.5}), ("basics.flip_h", {}), ("filters.median", {"k": 3})):
+        res = R.run(R.get(op_id), img, params)
+        img = res.image
+        st.commit(img, HistoryEntry(op_id, op_id, res.params))
+    steps = P.from_history(st.entries(), st.index)
+    assert [s.op_id for s in steps] == ["intensity.gamma", "basics.flip_h", "filters.median"]
+    again = P.from_json(P.to_json(steps))
+    assert again == steps and np.array_equal(P.run(again, color), st.current)
+    st.reset()
+    assert P.from_history(st.entries(), st.index) == []                 # a reset starts the pipeline over
+
+
+@pytest.mark.parametrize("text, message", [
+    ("not json", "JSON"),
+    ('{"format": "something-else"}', "not a Metamorphosis pipeline"),
+    ('{"format": "metamorphosis-pipeline", "steps": [{"op": "nope.op"}]}', "Step 1"),
+    ('{"format": "metamorphosis-pipeline", "steps": [{"op": "intensity.gamma", "params": {"gama": 2}}]}', "Step 1"),
+    ('{"format": "metamorphosis-pipeline", "steps": []}', "no steps"),
+])
+def test_bad_pipelines_are_rejected_clearly(text, message):
+    from core import pipeline as P
+    with pytest.raises(P.PipelineError, match=message):
+        P.from_json(text)
+
+
+def test_batch_processes_a_folder(tmp_path):
+    from core import pipeline as P
+    src, out = tmp_path / "in", tmp_path / "out"
+    src.mkdir()
+    for i in range(3):
+        write_image(src / f"img_{i}.png", np.full((8, 10), 40 * i, np.uint8))
+    (src / "notes.txt").write_text("skip me")
+    (src / "broken.png").write_bytes(b"xx")
+    steps = [P.Step("intensity.negative", {})]
+    done, errors = P.batch(steps, src, out)
+    assert done == 3 and len(errors) == 1 and "broken.png" in errors[0]
+    assert read_image(out / "img_1.png")[0][0, 0] == 255 - 40
+    with pytest.raises(P.PipelineError):
+        P.batch(steps, src, src)

@@ -282,3 +282,16 @@ def test_pixel_grid_and_inspector(window, qapp):
     window._hovered(215, 240)
     table, value = window.inspector.tables["Original"]
     assert table.item(2, 2).text() != "" and value.text().startswith("RGB(")
+
+
+def test_pipeline_export_and_reimport_through_the_window(window, tmp_path):
+    from core import pipeline as P
+    window.load_sample("tiling")
+    window.apply(R.get("affine.rotate"), {"angle": 15.0})
+    window.apply_instant(R.get("intensity.negative"))
+    path = tmp_path / "p.json"
+    path.write_text(P.to_json(window.current_pipeline()), encoding="utf-8")
+    expected = window.state.current.copy()
+    window.load_sample("tiling")
+    assert window.run_pipeline_file(path)
+    assert np.array_equal(window.state.current, expected) and window.history.list.count() == 3
