@@ -39,6 +39,13 @@ class Param:
     active_when: tuple[str, tuple[Any, ...]] | None = None
     # Range follows the image: "width" -> [-W, W], "height" -> [-H, H] (min/max are the hard limits).
     bound: Literal["width", "height"] | None = None
+    # While inactive, the operation computes this value itself and reports it in `info` under the same key
+    # (e.g. Otsu's T); the form, status bar and History then show the value that was found.
+    found: bool = False
+
+    def is_active(self, values: dict[str, Any]) -> bool:
+        """False while `active_when` doesn't hold for the given parameter values."""
+        return self.active_when is None or values.get(self.active_when[0]) in self.active_when[1]
 
     def coerce(self, value: Any) -> Any:
         """Return `value` converted to this parameter's type and clamped to its range."""
@@ -95,7 +102,8 @@ SECTIONS: tuple[Section, ...] = (
     Section("D", "D · Spatial Filters", "Ch.3 · Spatial filtering", "Caravaggio", CARAVAGGIO, "required"),
     Section("E", "E · Histogram Operations", "Ch.3 · Histogram processing", "Caravaggio", CARAVAGGIO, "required"),
     Section("F", "F · Morphological Operations", "Ch.4–5 · Thresholding & morphology", "Escher", ESCHER, "required"),
-    Section("caravaggio", "Caravaggio Lab", "Ch.3 · Light & filters", "Caravaggio", CARAVAGGIO, "labs"),
+    Section("caravaggio", "Caravaggio Lab", "Ch.3 · Light & filters", "Caravaggio", CARAVAGGIO, "labs",
+            tagline="Reveal what the shadows hide."),
     Section("escher", "Escher Lab", "Ch.4 · Morphology", "Escher", ESCHER, "labs"),
     Section("mondrian", "Mondrian Lab", "Ch.5 · Segmentation", "Mondrian", MONDRIAN, "labs"),
     Section("matisse", "Matisse Lab", "Ch.6 · Color", "Matisse", MATISSE, "labs"),
@@ -112,7 +120,7 @@ class Operation:
     name: str
     section: str  # a Section.id
     chapter: str
-    formula: str  # matplotlib mathtext
+    formula: str  # matplotlib mathtext (the default; see formula_for)
     summary: str
     params: tuple[Param, ...]
     fn: Callable[..., np.ndarray]
@@ -127,6 +135,24 @@ class Operation:
     info: Callable[[np.ndarray, dict], dict] | None = None
     tooltip: str = ""
     hist_compare: bool = False  # selecting it switches the histogram to Original + Result with CDF
+    formula_for: Callable[[dict], str] | None = None  # params -> formula, when it depends on a choice
+
+    def formula_of(self, params: dict[str, Any] | None) -> str:
+        return self.formula_for(self.coerce(params)) if self.formula_for else self.formula
+
+    def all_formulas(self) -> set[str]:
+        """Every formula the op can show (one per value of each choice parameter)."""
+        out = {self.formula}
+        if self.formula_for:
+            for p in self.params:
+                for c in p.choices:
+                    out.add(self.formula_for(self.coerce({p.key: c})))
+        return out
+
+    def found_values(self, params: dict[str, Any], info: dict[str, Any]) -> dict[str, Any]:
+        """Parameters computed by the op in this run (inactive `found` params present in info)."""
+        return {p.key: info[p.key] for p in self.params
+                if p.found and p.key in info and not p.is_active(params)}
 
     def defaults(self) -> dict[str, Any]:
         return {p.key: p.default for p in self.params}

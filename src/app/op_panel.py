@@ -23,6 +23,7 @@ class OperationPanel(QWidget):
     """The whole left column."""
 
     opSelected = Signal(object)            # Operation
+    paramsEdited = Signal(object, dict)    # Operation, values: any control changed
     instantTriggered = Signal(object)      # Operation
     previewRequested = Signal(object, dict)
     applyRequested = Signal(object, dict)
@@ -241,7 +242,12 @@ class OperationPanel(QWidget):
         if self._form:
             self._form.set_values(values)
 
+    def show_found(self, found: dict[str, Any], note: str = "") -> None:
+        if self._form is not None and found:
+            self._form.show_found(found, note)
+
     def _params_changed(self, values: dict) -> None:
+        self.paramsEdited.emit(self._op, values)
         self._dirty = True
         self._refresh_buttons()
         if self.live.isChecked() and self._has_image:

@@ -21,10 +21,23 @@ from core.utils import describe, pixel_text
 log = logging.getLogger(__name__)
 
 
+def _fmt(v) -> str:
+    if isinstance(v, float):
+        return f"{v:.0f}" if v.is_integer() else f"{v:.2f}"
+    return str(v)
+
+
 def describe_run(op: Operation, res: OpResult, with_ms: bool = True) -> str:
-    """'Gamma Correction (gamma=0.50) · 0.3 ms' style label."""
-    params = ", ".join(f"{k}={v:.2f}" if isinstance(v, float) else f"{k}={v}" for k, v in res.params.items())
+    """'Gamma Correction (gamma=0.50) · 0.3 ms' style label.
+
+    Values the op found itself (Otsu's T) replace the unused parameter value, and
+    an info note (e.g. '3 iterations') is appended.
+    """
+    shown = {**res.params, **op.found_values(res.params, res.info)}
+    params = ", ".join(f"{k}={_fmt(v)}" for k, v in shown.items())
     text = f"{op.name}{f' ({params})' if params else ''}"
+    if res.info.get("_note"):
+        text += f" · {res.info['_note']}"
     return f"{text} · {res.ms:.1f} ms" if with_ms else text
 
 
@@ -71,6 +84,7 @@ class OperationFlowMixin:
     def _show_run(self, op: Operation, res: OpResult) -> None:
         """Theory info/code and the threshold view on the histogram for a preview or apply."""
         self.theory.update_run(res.params, res.info)
+        self.op_panel.show_found(op.found_values(res.params, res.info), res.info.get("_note", ""))
         if "T" in res.info and "_input" in res.info:
             self.histogram.set_overlay(res.info["_input"], res.info["T"])
         if res.notes:

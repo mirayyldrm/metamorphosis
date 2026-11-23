@@ -183,3 +183,28 @@ def test_use_result_as_original(color):
     st.commit(255 - color, HistoryEntry("op", "neg"))
     st.use_result_as_original()
     assert np.array_equal(st.original, 255 - color) and len(st.entries()) == 1 and not st.can_undo
+
+
+def test_every_formula_renders():
+    import io
+
+    from matplotlib.mathtext import math_to_image
+    for op in R.all_ops():
+        for tex in op.all_formulas():
+            buf = io.BytesIO()
+            math_to_image(tex, buf, dpi=60, format="png")
+            assert buf.getbuffer().nbytes > 100, (op.id, tex)
+
+
+def test_shapes_with_holes_is_strictly_binary():
+    from core.utils import is_binary
+    img = load_sample("holes")
+    assert is_binary(img)
+    assert R.run(R.get("morph.erode"), img).notes == []      # no "threshold first" tip
+
+
+def test_threshold_formula_follows_the_method():
+    op = R.get("morph.threshold")
+    assert "arg" in op.formula_of({"method": "Otsu"})
+    assert "mu_1(T_k)" in op.formula_of({"method": "Iterative (Ch.5)"})
+    assert len(op.all_formulas()) == 3

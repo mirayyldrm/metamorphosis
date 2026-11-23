@@ -52,7 +52,7 @@ def _threshold(gray: np.ndarray, method: str, T: int, invert: bool) -> tuple[np.
         info["T"] = float(T)
     elif method == THRESH_METHODS[1]:
         t, n, binary = iterative_global_threshold(gray)
-        info.update({"T": round(t, 2), "Iterations": n})
+        info.update({"T": round(t, 2), "Iterations": n, "_note": f"{n} iteration{'s' if n != 1 else ''}"})
     else:
         t, binary = cv2.threshold(gray, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
         info["T"] = float(t)
@@ -84,15 +84,22 @@ def _threshold_code(p: dict) -> str:
     return code + ("\nresult = 255 - result  # invert: objects darker than the background" if p["invert"] else "")
 
 
+THRESH_FORMULAS = {
+    THRESH_METHODS[0]: r"$g(x,y) = 255\ \mathrm{if}\ f(x,y) > T,\ \mathrm{else}\ 0$",
+    THRESH_METHODS[1]: r"$T_{k+1} = \frac{\mu_1(T_k) + \mu_2(T_k)}{2},\quad \mathrm{stop\ when}\ |T_{k+1} - T_k| < 0.5$",
+    THRESH_METHODS[2]: r"$T^{*} = \arg\max_{T}\ \sigma_B^2(T),\quad \sigma_B^2 = P_1 P_2\,(\mu_1 - \mu_2)^2$",
+}
+
 register(Operation(
     id="morph.threshold", name="Threshold (binary)", section="F", chapter=CHAPTER_T,
-    formula=r"$g = 255\cdot[\,f > T\,],\quad T \leftarrow \frac{\mu_1 + \mu_2}{2}$",
+    formula=THRESH_FORMULAS["Otsu"], formula_for=lambda p: THRESH_FORMULAS[p["method"]],
     summary=("Turns a gray image into black and white. Manual uses a fixed T; Iterative repeats T = (μ1 + μ2)/2 "
-             "from T0 = mean until T changes by less than 0.5; Otsu picks the T that best separates the two "
-             "classes. T is drawn on the histogram. Invert makes dark objects white."),
+             "from T0 = mean until T changes by less than 0.5; Otsu tries every T and keeps the one with the "
+             "largest between-class variance σB² (P1, P2 = class fractions, μ1, μ2 = class means). "
+             "T is drawn on the histogram. Invert makes dark objects white."),
     params=(Param("method", "Method", "choice", "Otsu", choices=THRESH_METHODS, tooltip="How T is chosen"),
-            Param("T", "T", "int", 128, 0, 255, 1, active_when=("method", (THRESH_METHODS[0],)),
-                  tooltip="Fixed threshold (Manual only)"),
+            Param("T", "T", "int", 128, 0, 255, 1, active_when=("method", (THRESH_METHODS[0],)), found=True,
+                  tooltip="Fixed threshold for Manual; Iterative and Otsu show the T they found here"),
             Param("invert", "Invert (objects darker than background)", "bool", False,
                   tooltip="Swap black and white, like THRESH_BINARY_INV")),
     fn=threshold, input_kind="gray", code=_threshold_code,

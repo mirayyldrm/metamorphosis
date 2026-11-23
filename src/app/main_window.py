@@ -139,6 +139,7 @@ class MainWindow(OperationFlowMixin, FileActionsMixin, QMainWindow):
         self.op_panel.previewRequested.connect(self.preview)
         self.op_panel.applyRequested.connect(self.apply)
         self.op_panel.cancelRequested.connect(self.cancel_preview)
+        self.op_panel.paramsEdited.connect(lambda op, values: self.theory.set_params(values))
         ops = self._dock("Operations", "OperationsDock", self.op_panel)
         ops.setTitleBarWidget(QWidget())
         ops.setFeatures(QDockWidget.DockWidgetFeature.NoDockWidgetFeatures)

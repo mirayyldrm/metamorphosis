@@ -55,6 +55,7 @@ class TheoryPanel(QWidget):
         self._params: dict[str, Any] = {}
         self._info: dict[str, Any] = {}
         self._formula_width = 0
+        self._formula_tex = ""
 
         self.stripe = QFrame()
         self.stripe.setFixedWidth(4)
@@ -134,6 +135,8 @@ class TheoryPanel(QWidget):
         if self._op is not None:
             self._params = self._op.coerce(params)
             self._info = info
+            if self._op.formula_of(self._params) != self._formula_tex:
+                self._render_formula()
             self._refresh_info()
             self._refresh_code()
 
@@ -173,7 +176,17 @@ class TheoryPanel(QWidget):
         if self._op is not None:
             width = max(280, self.width() - 48)
             self._formula_width = width
-            self.formula.setPixmap(render_formula(self._op.formula, self._colors.text, max_width=width))
+            self._formula_tex = self._op.formula_of(self._params)
+            self.formula.setPixmap(render_formula(self._formula_tex, self._colors.text, max_width=width))
+
+    def set_params(self, params: dict[str, Any]) -> None:
+        """A control changed: the formula may depend on a choice (e.g. the threshold method)."""
+        if self._op is None:
+            return
+        self._params = self._op.coerce(params)
+        if self._op.formula_of(self._params) != self._formula_tex:
+            self._render_formula()
+        self._refresh_code()
 
     def resizeEvent(self, event) -> None:  # noqa: N802
         super().resizeEvent(event)

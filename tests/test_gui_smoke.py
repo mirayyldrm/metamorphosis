@@ -181,3 +181,32 @@ def test_theory_shows_the_affine_matrix(window):
     window.op_panel.select_op(rot)
     window.preview(rot, rot.defaults())
     assert "M (2×3)" in window.theory.info.text() and "Output size" in window.theory.info.text()
+
+
+@pytest.mark.parametrize("method", ["Otsu", "Iterative (Ch.5)"])
+def test_found_threshold_is_shown_everywhere(window, method):
+    window.load_sample("text")
+    th = R.get("morph.threshold")
+    window.op_panel.select_op(th)
+    window.op_panel.set_params({"method": method})
+    params = window.op_panel.params()
+    window.preview(th, params)
+    found = window._preview[2].info["T"]
+    form = window.op_panel._form
+    assert form.values()["T"] == round(found)                        # the T box shows the found value
+    assert "found" in form._labels["T"].text()
+    text = f"{found:.2f}".rstrip("0").rstrip(".")
+    assert f"T={text}" in window.sb_last.text()                      # status line
+    if method.startswith("Iterative"):
+        assert "iteration" in window.sb_last.text() and "iteration" in form._labels["T"].text()
+    window.apply(th, params)
+    assert f"T={text}" in window.state.entries()[-1].label           # History
+    assert th.formula_of(params) == window.theory._formula_tex       # method-specific formula
+
+
+def test_theory_formula_switches_with_the_method(window):
+    th = R.get("morph.threshold")
+    window.op_panel.select_op(th)
+    window.op_panel.set_params({"method": "Manual (fixed T)"})
+    assert window.theory._formula_tex == th.formula_of({"method": "Manual (fixed T)"})
+    assert window.op_panel._form._labels["T"].text() == "T"          # active again: plain label

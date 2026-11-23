@@ -83,7 +83,8 @@ def shapes_with_holes() -> np.ndarray:
     for yy, xx in zip(ys, xs):  # isolated specks: opening removes them
         if img[yy, xx] == 0:
             cv2.circle(img, (int(xx), int(yy)), int(rng.integers(1, 3)), 255, -1)
-    return img
+    # Anti-aliased edges leave gray levels; snap back to a true binary image (only 0 and 255).
+    return np.where(img >= 128, 255, 0).astype(np.uint8)
 
 
 def touching_discs() -> np.ndarray:

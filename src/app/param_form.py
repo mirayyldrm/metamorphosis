@@ -48,6 +48,7 @@ class ParamForm(QWidget):
         self._get: dict[str, Callable[[], Any]] = {}
         self._set: dict[str, Callable[[Any], None]] = {}
         self._widgets: dict[str, list[QWidget]] = {}
+        self._labels: dict[str, QLabel] = {}
         self._ranges: dict[str, Callable[[int, int], None]] = {}
         self.sliders: dict[str, QSlider] = {}
         self._grid = QGridLayout(self)
@@ -80,6 +81,7 @@ class ParamForm(QWidget):
             self._grid.addWidget(widgets[0], self._row, 1)
             self._row += 1
         else:  # slider + spin box under a label row
+            self._labels[p.key] = label
             widgets[1].setFixedWidth(84)
             self._grid.addWidget(label, self._row, 0, 1, 2)
             self._grid.addWidget(widgets[0], self._row + 1, 0)
@@ -156,9 +158,27 @@ class ParamForm(QWidget):
         values = self.values()
         for p in self.op.params:
             if p.active_when is not None and p.key in self._widgets:  # skip params still being built
-                key, allowed = p.active_when
+                active = p.is_active(values)
                 for w in self._widgets[p.key]:
-                    w.setEnabled(values.get(key) in allowed)
+                    w.setEnabled(active)
+                if active and p.key in self._labels:
+                    self._labels[p.key].setText(p.label)  # drop a "found" note from an earlier run
+
+    def show_found(self, found: dict[str, Any], note: str = "") -> None:
+        """Show values the op computed itself (e.g. Otsu's T) in their disabled controls, without a re-run."""
+        for key, value in found.items():
+            if key not in self._set:
+                continue
+            for w in self._widgets[key]:
+                w.blockSignals(True)
+            self._set[key](value)
+            if key in self.sliders:  # the slider follows the spin box only through signals
+                self.sliders[key].setValue(round(value))
+            for w in self._widgets[key]:
+                w.blockSignals(False)
+            label = next(p.label for p in self.op.params if p.key == key)
+            text = f"{value:.2f}".rstrip("0").rstrip(".") if isinstance(value, float) else str(value)
+            self._labels[key].setText(f"{label}  ·  found {text}" + (f"  ·  {note}" if note else ""))
 
     def values(self) -> dict[str, Any]:
         return {k: get() for k, get in self._get.items()}

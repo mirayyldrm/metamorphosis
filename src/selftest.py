@@ -94,11 +94,12 @@ def _check_mathtext() -> str:
     from matplotlib.mathtext import math_to_image
 
     from core import registry as R
-    for op in R.all_ops():
+    formulas = {f for op in R.all_ops() for f in op.all_formulas()}
+    for tex in formulas:
         buf = io.BytesIO()
-        math_to_image(op.formula, buf, dpi=100, format="png")
-        assert buf.getbuffer().nbytes > 100, op.id
-    return f"{len(R.all_ops())} formulas"
+        math_to_image(tex, buf, dpi=100, format="png")
+        assert buf.getbuffer().nbytes > 100, tex
+    return f"{len(formulas)} formulas"
 
 
 def _check_gui() -> str:

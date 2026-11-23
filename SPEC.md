@@ -492,6 +492,7 @@ These override anything below that conflicts with them. Don't ask about them aga
 - **Image division** stays inside Pencil sketch as a shown intermediate step, not a separate operation.
 - **Tier 3 scope:** only webcam live mode, disabled when there's no camera. **No HTML report.** The Ctrl+K search box in the operations panel (§5) stays; the separate Tier 3 command palette is not built.
 - **Lab taglines:** Miray writes them. When each Lab is built, Claude offers 2–3 options.
+  - Caravaggio Lab: *"Reveal what the shadows hide."*
 - **Python:** 3.14 on both machines, provided every package installs and the macOS frozen selftest passes. Otherwise fall back to 3.12.
 - **Sample images** are generated at runtime with a fixed seed, not stored as files. A 7th sample, "Square → hexagon tiling", was added.
 - **Phase 0 checkpoint (23 Nov):**
@@ -502,6 +503,12 @@ These override anything below that conflicts with them. Don't ask about them aga
   - The bottom docks are not draggable (Qt 6.12 tab-bar bug); they can be shown or hidden from View → Docks.
   - PySide6-Essentials, WebP quality 100 = lossless and the persistent matplotlib font cache are accepted.
   - **GitHub:** a private repository holds the code; the CI workflow builds the Windows exe on every push to `main`.
+- **Phase 1 checkpoint:**
+  - Histogram Equalization has parameters (method, color channel), so it is applied with Apply, not on click.
+  - Threshold defaults to Otsu. Sobel is one operation whose Output choice is X (default), Y, magnitude or direction.
+  - The histogram switches views by itself: the threshold's gray input with T while thresholding; Original + Result luminance with the CDF for equalization.
+  - Heavy operations move to a background thread in Phase 2.
+  - Otsu and Iterative show the T they found (and Iterative its iteration count) in the T box, status line and History. The threshold formula follows the chosen method.
 
 ### What the slides tell us about the instructor
 - Every chapter opens with a painting and links it to the topic:
