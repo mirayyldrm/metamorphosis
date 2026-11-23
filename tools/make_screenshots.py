@@ -140,6 +140,13 @@ def main() -> int:
     win = make_window("dark", (1280, 800))
     gamma_state(win)
     win.grab().save(str(out / "08_dark_1280x800.png"))
+    about = win.about_box()
+    about.show()
+    QApplication.processEvents()
+    splash = QImage(str(ROOT / "src" / "assets" / "splash.png"))
+    compose([(about.grab().toImage(), "About dialog"), (splash, "Windows splash screen")],
+            theme.DARK.panel, theme.DARK.text, cols=2).save(str(out / "09_about_splash.png"))
+    about.close()
     win.close()
     print(f"Screenshots written to {out}")
     return 0

@@ -3,20 +3,22 @@
 from __future__ import annotations
 
 import logging
+import platform
 from pathlib import Path
 
+import cv2
 import numpy as np
 from PySide6.QtCore import QLocale, QSettings, Qt
-from PySide6.QtGui import QAction, QActionGroup, QKeySequence, QShortcut
-from PySide6.QtWidgets import (QApplication, QDockWidget, QLabel, QMainWindow, QMenu, QMessageBox, QSizePolicy,
-                               QSplitter, QTabWidget, QVBoxLayout, QWidget)
+from PySide6.QtGui import QAction, QActionGroup, QKeySequence, QPixmap, QShortcut
+from PySide6.QtWidgets import (QApplication, QDockWidget, QHBoxLayout, QLabel, QMainWindow, QMenu, QMessageBox, QSizePolicy,
+                               QTabWidget, QVBoxLayout, QWidget)
 
 from app import theme
 from app.docks.theory import TheoryPanel, placeholder
 from app.empty_state import empty_state, result_placeholder
 from app.file_actions import FileActionsMixin
-from app.icon import app_icon
-from app.image_view import ImagePanel
+from app.icon import app_icon, draw_strip
+from app.image_view import ImagePanel, ViewSync
 from app.op_panel import OperationPanel
 from core import registry as R
 from core.registry import Operation, OpResult
@@ -82,6 +84,11 @@ class MainWindow(FileActionsMixin, QMainWindow):
         self.act_fit = self._action("Fit to Window", self.fit, "F", "Fit both images to their panels (F)")
         self.act_100 = self._action("Actual Size (100 %)", self.actual_size, "1", "Show pixels 1:1 (1)")
         self.act_about = self._action(f"About {APP_NAME}", self.about)
+        self.act_sync = self._action("Sync Zoom && Pan", self._toggle_sync,
+                                     tip="Keep Original and Result at the same zoom and position")
+        self.act_sync.setCheckable(True)
+        self.act_sync.setChecked(str(self.settings.value("sync_views", "true")) == "true")
+        self.act_sync.setIconText("Sync")
         for act, short in ((self.act_open, "Open"), (self.act_save, "Save"), (self.act_reset, "Reset"),
                            (self.act_fit, "Fit"), (self.act_100, "100 %")):
             act.setIconText(short)  # toolbar label; menus keep the full text
@@ -110,15 +117,14 @@ class MainWindow(FileActionsMixin, QMainWindow):
             panel.activated.connect(lambda p=panel: self._set_active(p))
             panel.view.hovered.connect(self._hovered)
             panel.view.zoomChanged.connect(self._zoom_changed)
-        split = QSplitter(Qt.Orientation.Horizontal)
-        split.setChildrenCollapsible(False)
-        split.addWidget(self.original_panel)
-        split.addWidget(self.result_panel)
-        split.setSizes([1, 1])
+        self.view_sync = ViewSync((self.original_panel.view, self.result_panel.view), self)
+        self.view_sync.set_enabled(self.act_sync.isChecked())
         host = QWidget()
-        lay = QVBoxLayout(host)
-        lay.setContentsMargins(6, 6, 6, 0)
-        lay.addWidget(split)
+        row = QHBoxLayout(host)
+        row.setContentsMargins(6, 6, 6, 0)
+        row.setSpacing(6)
+        row.addWidget(self.original_panel, 1)  # equal stretch: always 50/50
+        row.addWidget(self.result_panel, 1)
         self.setCentralWidget(host)
 
     def _dock(self, title: str, name: str, widget: QWidget) -> QDockWidget:
@@ -178,7 +184,7 @@ class MainWindow(FileActionsMixin, QMainWindow):
         m.addSeparator()
         m.addAction(self.act_reset)
         m = mb.addMenu("&View")
-        m.addActions([self.act_fit, self.act_100])
+        m.addActions([self.act_fit, self.act_100, self.act_sync])
         m.addSeparator()
         tm = m.addMenu("Theme")
         tm.addActions([self.act_dark, self.act_light])
@@ -197,7 +203,7 @@ class MainWindow(FileActionsMixin, QMainWindow):
         tb.addSeparator()
         tb.addActions([self.act_undo, self.act_redo, self.act_reset])
         tb.addSeparator()
-        tb.addActions([self.act_fit, self.act_100])
+        tb.addActions([self.act_fit, self.act_100, self.act_sync])
         spacer = QWidget()
         spacer.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
         tb.addWidget(spacer)
@@ -303,12 +309,15 @@ class MainWindow(FileActionsMixin, QMainWindow):
 
     # ----- view -------------------------------------------------------------
     def fit(self) -> None:
-        for p in (self.original_panel, self.result_panel):
-            p.view.fit()
+        self.view_sync.fit_all()
 
     def actual_size(self) -> None:
-        for p in (self.original_panel, self.result_panel):
-            p.view.actual_size()
+        self.view_sync.actual_size_all()
+
+    def _toggle_sync(self, on: bool) -> None:
+        self.view_sync.set_enabled(on)
+        self.settings.setValue("sync_views", "true" if on else "false")
+        self.statusBar().showMessage("Zoom & pan synced" if on else "Zoom & pan independent", 3000)
 
     def _set_active(self, panel: ImagePanel) -> None:
         self.active_panel = panel
@@ -350,9 +359,21 @@ class MainWindow(FileActionsMixin, QMainWindow):
         for a in (self.act_save, self.act_save_as, self.act_reset, self.act_fit, self.act_100):
             a.setEnabled(has)
 
-    def about(self) -> None:
-        QMessageBox.about(self, f"About {APP_NAME}", (
+    def about_box(self) -> QMessageBox:
+        """The About dialog (built separately so tests and screenshots can show it non-modally)."""
+        box = QMessageBox(self)
+        box.setWindowTitle(f"About {APP_NAME}")
+        box.setTextFormat(Qt.TextFormat.RichText)
+        box.setText(
             f"<h3>{APP_NAME}</h3>"
             "<p>COMP 4360 Image Lab — a desktop image processing application.</p>"
             "<p>Miray Yıldırım<br>COMP 4360 Image Processing · Fall 2026</p>"
-            "<p>Python · OpenCV · PySide6 · NumPy · Matplotlib</p>"))
+            f"<p>Python {platform.python_version()} · OpenCV {cv2.__version__} · PySide6 · NumPy · Matplotlib</p>")
+        pix = QPixmap.fromImage(draw_strip(192))
+        pix.setDevicePixelRatio(2.0)
+        box.setIconPixmap(pix)
+        box.setStyleSheet("QLabel#qt_msgbox_label { min-width: 380px; }")  # keep each line unwrapped
+        return box
+
+    def about(self) -> None:
+        self.about_box().exec()

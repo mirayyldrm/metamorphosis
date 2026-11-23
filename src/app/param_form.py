@@ -12,6 +12,24 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QDoubleSpinBox, QGridLayout
 from core.registry import Operation, Param
 
 
+def float_slider_mapping(p: Param) -> tuple[Callable[[float], int], Callable[[int], float], int]:
+    """(value -> slider position, slider position -> value, number of positions) for a float Param.
+
+    Linear params get one position per `step`. Log params spread log10(value)
+    evenly over 1000 positions, so e.g. γ in [0.1, 5] puts γ = 1 near the
+    middle (~59 %) instead of at 18 %.
+    """
+    lo, hi = float(p.min), float(p.max)
+    if p.scale == "log":
+        ticks = 1000
+        span = math.log(hi / lo)
+        return (lambda v: round(math.log(max(v, lo) / lo) / span * ticks),
+                lambda i: lo * math.exp(span * i / ticks), ticks)
+    step = p.step or 0.01
+    ticks = round((hi - lo) / step)
+    return (lambda v: round((v - lo) / step)), (lambda i: lo + i * step), ticks
+
+
 class ParamForm(QWidget):
     """Controls generated from an operation's Params. Emits `changed` with all current values."""
 
@@ -22,6 +40,7 @@ class ParamForm(QWidget):
         self.op = op
         self._get: dict[str, Callable[[], Any]] = {}
         self._set: dict[str, Callable[[Any], None]] = {}
+        self.sliders: dict[str, QSlider] = {}
         grid = QGridLayout(self)
         grid.setContentsMargins(0, 0, 0, 0)
         grid.setHorizontalSpacing(10)
@@ -37,18 +56,19 @@ class ParamForm(QWidget):
 
     def _build(self, p: Param, grid: QGridLayout, row: int) -> None:
         if p.kind == "float":
-            scale = 1.0 / (p.step or 0.01)
+            to_slider, from_slider, ticks = float_slider_mapping(p)
             slider = QSlider(Qt.Orientation.Horizontal)
-            slider.setRange(round(p.min * scale), round(p.max * scale))
+            slider.setRange(0, ticks)
             spin = QDoubleSpinBox()
             spin.setRange(p.min, p.max)
             spin.setSingleStep(p.step or 0.01)
             spin.setDecimals(max(0, -math.floor(math.log10(p.step or 0.01))))
-            slider.valueChanged.connect(lambda v: spin.setValue(v / scale))
-            spin.valueChanged.connect(lambda v: (slider.blockSignals(True), slider.setValue(round(v * scale)),
+            slider.valueChanged.connect(lambda i: spin.setValue(from_slider(i)))
+            spin.valueChanged.connect(lambda v: (slider.blockSignals(True), slider.setValue(to_slider(v)),
                                                  slider.blockSignals(False), self._emit()))
             self._get[p.key] = spin.value
             self._set[p.key] = spin.setValue
+            self.sliders[p.key] = slider
             widgets = (slider, spin)
         elif p.kind in ("int", "odd_int"):
             odd = p.kind == "odd_int"
@@ -60,6 +80,7 @@ class ParamForm(QWidget):
             to_slider = (lambda v: (v - lo) // 2) if odd else (lambda v: v)
             from_slider = (lambda i: lo + 2 * i) if odd else (lambda i: i)
             slider.setRange(to_slider(lo), to_slider(hi))
+            self.sliders[p.key] = slider
             slider.valueChanged.connect(lambda i: spin.setValue(from_slider(i)))
             spin.valueChanged.connect(lambda v: (slider.blockSignals(True), slider.setValue(to_slider(v)),
                                                  slider.blockSignals(False), self._emit()))

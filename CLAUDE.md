@@ -28,6 +28,7 @@ Python 3.14 (Homebrew on macOS, python.org 64-bit on Windows; fallback 3.12 per 
 
 ## Conventions
 - Adding an operation = pure function + one `register(Operation(...))` + a test. Formulas are matplotlib mathtext and follow the slides.
+- `Operation.code` snippets must assign `result`, run as-is on `img`, and use only OpenCV **4.x** calls (the slides' version); `tests/test_code_snippets.py` enforces this. Add new `cv2` names to its allowlist only after checking they exist in 4.x.
 - Internal images: uint8, H×W (gray) or H×W×3 (BGR). Never modify the input image.
 - Flip naming follows the slides: Flip H = `cv2.flip(img, 0)` (upside-down), Flip V = `cv2.flip(img, 1)` (mirror).
 - Accent colors are for stripes/borders/fills only, never body text (contrast on the light theme).

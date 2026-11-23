@@ -53,6 +53,19 @@ Girdi görüntüsü **asla değiştirilmez**.
 - PyInstaller çapraz derleme yapamaz: Windows exe'si Windows'ta derlenir. Mac'te aynı spec ile bir "smoke build" yapıp selftest'i donmuş (frozen) programda çalıştırıyoruz; paketleme sorunları ilk günden görünüyor.
 - PyInstaller her açılışta matplotlib'e yeni bir geçici ayar klasörü veriyor, bu da font önbelleğini her seferinde baştan kurduruyordu (~10 sn). `main.py` önbelleği kalıcı bir kullanıcı klasörüne yönlendiriyor; ikinci açılıştan itibaren bu maliyet yok.
 
+### Karşılaştırma: aynı ölçek, senkron zoom (Phase 0 düzeltmesi)
+- Original ve Result panelleri her zaman eşit genişlikte (50/50). **Sync Zoom & Pan** varsayılan olarak açık.
+- Senkron açıkken "Fit" her panele ayrı ayrı sığdırmaz. **Tek bir ortak ölçek** kullanır: iki panelin sığdırma ölçeklerinden küçük olanı. Böylece aynı 640×480 görüntü iki panelde birebir aynı boyutta görünür. Bir panelde zoom ya da pan yapınca diğeri aynı piksel merkezine gider (`image_view.ViewSync`).
+- **Neden önemli?** Ölçekler farklıysa göz, büyük görünen görüntüyü "daha keskin" ya da "daha parlak" algılayabilir; karşılaştırma yanıltıcı olur. 90° döndürmede Result 480×640 olur. Ortak ölçek sayesinde pikseller yine aynı boyutta kalır.
+
+### Logaritmik γ slider'ı
+- γ **çarpımsal** bir parametre: γ = 0.5 ile γ = 2 birbirinin tersi gibi etki eder (s = r^0.5 ile s = r^2). Doğrusal bir slider'da 0.1–1 aralığı (bütün aydınlatma tarafı) çubuğun ilk ~%18'ine sıkışıyordu.
+- Artık slider log₁₀ γ'yı eşit aralıklara bölüyor. γ = 1 çubuğun ~%59'unda, slider'ın tam ortası ise γ = √(0.1·5) ≈ 0.71 (geometrik ortalama). Yanındaki sayı kutusu aynı (0.01 adım).
+
+### "Show code" kuralı
+- Theory'deki kod örnekleri yalnızca OpenCV **4.x**'te de var olan çağrıları kullanıyor, çünkü slaytlar 4.x. Uygulamanın kendisi OpenCV 5.1 ile çalışıyor.
+- `tests/test_code_snippets.py` her örneği gerçekten çalıştırıyor ve sonucun uygulamanın sonucuyla **birebir** aynı olduğunu kontrol ediyor. Yani gösterilen kod, uygulamanın yaptığı şeyin ta kendisi.
+
 ---
 
 ## 2. İşlemler

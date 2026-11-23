@@ -127,7 +127,7 @@ def stylesheet(c: ThemeColors) -> str:
     QToolTip {{ background: {c.panel}; color: {c.text}; border: 1px solid {c.border}; padding: 4px 6px; }}
     QSplitter::handle {{ background: {c.bg}; }}
     QGraphicsView {{ background: {c.canvas}; border: none; }}
-    #ImagePanel {{ background: {c.panel}; border: 1px solid {c.border}; border-radius: 8px; }}
+    #ImagePanel {{ background: {c.panel}; border: 2px solid {c.border}; border-radius: 8px; }}
     #ImagePanel[active="true"] {{ border: 2px solid {c.accent}; }}
     #PanelTitle, #SectionLabel {{ color: {c.muted}; font-size: 11px; font-weight: 700; letter-spacing: 1px; }}
     #PanelInfo, #Muted {{ color: {c.muted}; }}

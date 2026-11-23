@@ -1,4 +1,4 @@
-"""Generate src/assets/app.ico, app.png and splash.png from the code-drawn icon.
+"""Generate src/assets/app.ico and app.png (icon) and splash.png (strip motif) from code.
 
     .venv/bin/python tools/make_icon.py
 
@@ -20,7 +20,7 @@ sys.path.insert(0, str(ROOT / "src"))
 from PySide6.QtCore import QBuffer, QByteArray, QIODevice, QRect, Qt  # noqa: E402
 from PySide6.QtGui import QColor, QFont, QGuiApplication, QImage, QPainter  # noqa: E402
 
-from app.icon import ICON_SIZES, draw_icon  # noqa: E402
+from app.icon import ICON_SIZES, draw_icon, draw_strip  # noqa: E402
 from app.theme import DARK  # noqa: E402
 
 ASSETS = ROOT / "src" / "assets"
@@ -55,7 +55,7 @@ def make_splash() -> QImage:
     p.setRenderHint(QPainter.RenderHint.Antialiasing)
     p.setPen(QColor(DARK.border))
     p.drawRect(0, 0, w - 1, h - 1)
-    p.drawImage(40, (h - 128) // 2, draw_icon(128))
+    p.drawImage(40, (h - 128) // 2, draw_strip(128))  # splash uses the strip motif
     title = QFont()
     title.setPixelSize(34)
     title.setBold(True)

@@ -34,6 +34,7 @@ class Param:
     choices: tuple[str, ...] = ()
     widget: WidgetKind = "auto"
     tooltip: str = ""
+    scale: Literal["linear", "log"] = "linear"  # slider mapping for float params
 
     def coerce(self, value: Any) -> Any:
         """Return `value` converted to this parameter's type and clamped to its range."""
@@ -157,6 +158,9 @@ def register(op: Operation) -> Operation:
     keys = [p.key for p in op.params]
     if len(keys) != len(set(keys)):
         raise ValueError(f"{op.id}: duplicate parameter keys")
+    for p in op.params:
+        if p.scale == "log" and not (p.min is not None and p.min > 0 and p.max is not None and p.max > p.min):
+            raise ValueError(f"{op.id}.{p.key}: a log slider needs 0 < min < max")
     op.coerce(None)  # defaults must be valid
     _REGISTRY[op.id] = op
     return op

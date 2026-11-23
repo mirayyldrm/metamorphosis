@@ -47,7 +47,7 @@ register(Operation(
              "γ < 1 brightens dark tones; γ > 1 darkens them. "
              "Computed once as a 256-entry lookup table, then applied with cv2.LUT."),
     params=(
-        Param("gamma", "γ (gamma)", "float", 1.0, 0.10, 5.00, 0.01, widget="slider",
+        Param("gamma", "γ (gamma)", "float", 1.0, 0.10, 5.00, 0.01, widget="slider", scale="log",
               tooltip="γ < 1 brightens, γ > 1 darkens, γ = 1 leaves the image unchanged"),
     ),
     fn=gamma_correct,

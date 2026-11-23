@@ -61,7 +61,7 @@ _basic("grayscale", "Grayscale",
        r"$Y = 0.299\,R + 0.587\,G + 0.114\,B$",
        "Weighted sum of the three channels. Green gets the largest weight because the eye "
        "is most sensitive to it. The result has a single channel.",
-       grayscale, "gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)",
+       grayscale, "result = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)",
        "Convert to a single-channel luminance image")
 _basic("flip_h", "Flip H ↕  (horizontal axis)",
        r"$g(r,\,c) = f(H-1-r,\ c)$",

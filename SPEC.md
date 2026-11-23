@@ -469,6 +469,7 @@ These override anything below that conflicts with them. Don't ask about them aga
   - The exe is still `DIP_Midterm.exe`.
 - **Icon:** an original, simple geometric motif. No copy of Escher's work and no painting images anywhere.
   - Chosen at the Phase 0 checkpoint: variant (a) "nested" — a square inside a half-morphed shape inside a hexagon (Magritte, Caravaggio and Escher accents), like successive dilations. Drawn in code by `app/icon.py`.
+  - Variant (b), the diagonal square → hexagon **strip**, is used as artwork in the About dialog and on the Windows splash screen.
 - **Theme "Gallery"** (dark, default):
   - background #1B1916, panels #25221E, text #EDE6DA;
   - main accent: Escher gray-green #6C9A8B.
@@ -494,7 +495,15 @@ These override anything below that conflicts with them. Don't ask about them aga
 - **Tier 3 scope:** only webcam live mode, disabled when there's no camera. **No HTML report.** The Ctrl+K search box in the operations panel (§5) stays; the separate Tier 3 command palette is not built.
 - **Lab taglines:** Miray writes them. When each Lab is built, Claude offers 2–3 options.
 - **Python:** 3.14 on both machines, provided every package installs and the macOS frozen selftest passes. Otherwise fall back to 3.12.
-- **Sample images** are generated at runtime with a fixed seed, not stored as files.
+- **Sample images** are generated at runtime with a fixed seed, not stored as files. A 7th sample, "Square → hexagon tiling", was added.
+- **Phase 0 checkpoint (23 Nov):**
+  - **OpenCV 5.1** stays (it's what pip installs for Python 3.14). The README states the OpenCV version used.
+  - **"Show code" snippets** in the Theory dock may only use calls that also exist in **OpenCV 4.x**, because the slides' code is 4.x. A test executes every snippet and checks its `cv2.*` calls against a 4.x allowlist.
+  - **Image panels:** Original and Result are always the same width (50/50) and shown at the **same scale**. Synced zoom & pan is **on by default** (View → Sync Zoom & Pan).
+  - **γ slider** is logarithmic, so γ = 1 sits near the middle; the spin box next to it is unchanged.
+  - The bottom docks are not draggable (Qt 6.12 tab-bar bug); they can be shown or hidden from View → Docks.
+  - PySide6-Essentials, WebP quality 100 = lossless and the persistent matplotlib font cache are accepted.
+  - **GitHub:** a private repository holds the code; the CI workflow builds the Windows exe on every push to `main`.
 
 ### What the slides tell us about the instructor
 - Every chapter opens with a painting and links it to the topic:
