@@ -303,10 +303,14 @@ def test_transfer_curves_match_the_operation():
             continue
         params = op.defaults()
         curve = op.curve(ramp, params)
-        s = next(iter(curve.values())) if isinstance(curve, dict) else (curve[1] if curve is not None else None)
-        if s is None:
+        if curve is None:
             continue
-        assert np.array_equal(np.asarray(s).astype(np.uint8)[ramp], R.run(op, ramp, params).image), op.id
+        if isinstance(curve, dict) and set(curve) == {"B", "G", "R"}:   # gray -> color (pseudo-color)
+            expected = np.stack([np.asarray(curve[c]).astype(np.uint8)[ramp] for c in "BGR"], axis=-1)
+        else:
+            s = next(iter(curve.values())) if isinstance(curve, dict) else curve[1]
+            expected = np.asarray(s).astype(np.uint8)[ramp]
+        assert np.array_equal(expected, R.run(op, ramp, params).image), op.id
 
 
 def test_dragging_a_stretch_point_switches_to_manual():
@@ -405,3 +409,68 @@ def test_canny_is_binary_and_gradient_kernels_are_right():
     assert set(np.unique(edges)) <= {0, 255}
     assert mondrian.edge_kernels("Prewitt")[0].tolist() == [[-1, 0, 1]] * 3
     assert mondrian.edge_kernels("Roberts")[0].shape == (2, 2)
+
+
+# ----- Matisse Lab ----------------------------------------------------------------------
+from ops import color as hsi, matisse  # noqa: E402
+
+
+def test_hsi_roundtrip_and_known_hues():
+    from core.samples import load_sample
+    img = load_sample("wheel")
+    assert np.array_equal(hsi.hsi_to_bgr(*hsi.bgr_to_hsi(img)), img)
+    px = np.array([[[0, 0, 255], [0, 255, 0], [255, 0, 0], [128, 128, 128]]], np.uint8)   # red, green, blue, gray
+    h, s, i = hsi.bgr_to_hsi(px)
+    assert np.allclose(h[0, :3] * 360, [0, 120, 240], atol=1e-3) and np.allclose(s[0], [1, 1, 1, 0])
+    assert i[0, 3] == pytest.approx(128 / 255)
+
+
+def test_hsi_equalization_keeps_hue():
+    import cv2
+    from core.samples import load_sample
+    img = load_sample("low_contrast")
+    out = histogram.equalize(img, channel="I of HSI")
+    h0, _, i0 = hsi.bgr_to_hsi(img)
+    h1, _, i1 = hsi.bgr_to_hsi(out)
+    colorful = hsi.bgr_to_hsi(img)[1] > 0.15
+    dh = np.abs(h0 - h1)[colorful]
+    assert np.minimum(dh, 1 - dh).mean() < 0.02 and i1.std() > 2 * i0.std()
+    assert cv2.cvtColor(out, cv2.COLOR_BGR2GRAY).std() > cv2.cvtColor(img, cv2.COLOR_BGR2GRAY).std()
+
+
+def test_hue_segmentation_and_red_wraparound():
+    img = np.zeros((1, 3, 3), np.uint8)
+    img[0] = [(0, 0, 255), (0, 255, 0), (255, 0, 0)]          # red (H=0), green (H=60), blue (H=120)
+    green = matisse.hue_segment(img, 35, 85, 60, 40, "Mask")
+    assert green.tolist() == [[0, 255, 0]]
+    red = matisse.hue_segment(img, 170, 10, 60, 40, "Mask")   # lo > hi wraps around 179 → 0
+    assert red.tolist() == [[255, 0, 0]]
+
+
+def test_color_slicing_keeps_only_colors_near_the_prototype():
+    img = np.zeros((1, 2, 3), np.uint8)
+    img[0] = [(40, 40, 210), (200, 120, 40)]                  # reddish, bluish (BGR)
+    out = matisse.color_slice(img, 200, 60, 60, 80, "Sphere")
+    assert tuple(out[0, 0]) == (40, 40, 210) and tuple(out[0, 1]) == (128, 128, 128)
+
+
+def test_kmeans_gives_k_colors_and_is_repeatable():
+    from core.samples import load_sample
+    img = load_sample("wheel")
+    a, _ = matisse.kmeans_colors(img, 5)
+    b, _ = matisse.kmeans_colors(img, 5)
+    assert len(np.unique(a.reshape(-1, 3), axis=0)) <= 5 and np.array_equal(a, b)
+
+
+def test_gray_world_equalizes_channel_means():
+    rng = np.random.default_rng(1)
+    img = np.clip(rng.normal((60, 110, 180), 20, (40, 40, 3)), 0, 255).astype(np.uint8)   # strong warm cast
+    means = matisse.gray_world(img).reshape(-1, 3).mean(0)
+    assert means.max() - means.min() < 2
+
+
+def test_skin_detection_finds_the_skin_swatch():
+    from core.samples import load_sample
+    wheel = load_sample("wheel")                              # patch (120, 160, 225) BGR: Cr 164, Cb 97
+    mask = matisse.skin_mask(wheel, 133, 173, 77, 127, "Mask")
+    assert mask[252:316, 446:488].mean() > 200 and mask[66:134, 446:488].mean() < 10   # skin yes, red no

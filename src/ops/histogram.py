@@ -5,7 +5,8 @@ from __future__ import annotations
 import cv2
 import numpy as np
 
-from core.registry import Operation, Param, register
+from core.registry import Operation, Param, register, source
+from ops.color import bgr_to_hsi, hsi_to_bgr
 
 CHAPTER = "Ch.3 · Histogram processing"
 
@@ -41,7 +42,7 @@ def equalize_hist_manual(gray: np.ndarray) -> np.ndarray:
 
 
 METHODS = ("OpenCV equalizeHist", "Manual (CDF mapping)")
-CHANNELS = ("Y of YCrCb", "V of HSV")
+CHANNELS = ("Y of YCrCb", "V of HSV", "I of HSI")
 
 
 def _equalize_channel(ch: np.ndarray, method: str) -> np.ndarray:
@@ -56,6 +57,10 @@ def equalize(img: np.ndarray, method: str = METHODS[0], channel: str = CHANNELS[
         ycc = cv2.cvtColor(img, cv2.COLOR_BGR2YCrCb)
         ycc[:, :, 0] = _equalize_channel(ycc[:, :, 0], method)
         return cv2.cvtColor(ycc, cv2.COLOR_YCrCb2BGR)
+    if channel == CHANNELS[2]:  # the Ch.6 slide "Histogram Equalization in HSI"
+        h, s, i = bgr_to_hsi(img)
+        i8 = np.clip(np.round(i * 255), 0, 255).astype(np.uint8)
+        return hsi_to_bgr(h, s, _equalize_channel(i8, method) / 255.0)
     hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
     hsv[:, :, 2] = _equalize_channel(hsv[:, :, 2], method)
     return cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR)
@@ -73,6 +78,8 @@ def _equalize_curve(img: np.ndarray, p: dict) -> tuple[np.ndarray, np.ndarray]:
         ch = img
     elif p["channel"] == CHANNELS[0]:
         ch = cv2.cvtColor(img, cv2.COLOR_BGR2YCrCb)[:, :, 0]
+    elif p["channel"] == CHANNELS[2]:
+        ch = np.clip(np.round(bgr_to_hsi(img)[2] * 255), 0, 255).astype(np.uint8)
     else:
         ch = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)[:, :, 2]
     out = _equalize_channel(ch, p["method"])
@@ -88,6 +95,11 @@ def _equalize_code(p: dict) -> str:
     eq = "equalize" if manual else "cv2.equalizeHist"
     if p.get("_gray"):
         return code + f"result = {eq}(img)"
+    if p["channel"] == CHANNELS[2]:
+        return source(bgr_to_hsi, hsi_to_bgr, call=code + (
+            "h, s, i = bgr_to_hsi(img)  # HSI written by hand from the Ch.6 formulas\n"
+            "i8 = np.clip(np.round(i * 255), 0, 255).astype(np.uint8)\n"
+            f"result = hsi_to_bgr(h, s, {eq}(i8) / 255.0)  # equalize I only: H and S stay"))
     if p["channel"] == CHANNELS[0]:
         return code + ("ycc = cv2.cvtColor(img, cv2.COLOR_BGR2YCrCb)  # equalize brightness only: colors stay\n"
                        f"ycc[:, :, 0] = {eq}(ycc[:, :, 0])\n"
@@ -102,7 +114,7 @@ register(Operation(
     formula=r"$s_k = (L-1)\sum_{j=0}^{k} p_r(r_j)$",
     summary=("Maps each level through the cumulative histogram (CDF), spreading the intensities so the "
              "histogram becomes roughly flat and contrast increases. Color images are equalized on brightness "
-             "only (Y of YCrCb or V of HSV); equalizing B, G and R separately would shift the colors."),
+             "only (Y of YCrCb, V of HSV or I of HSI); equalizing B, G and R separately would shift the colors."),
     params=(Param("method", "Method", "choice", METHODS[0], choices=METHODS,
                   tooltip="OpenCV's equalizeHist or the textbook CDF mapping written by hand"),
             Param("channel", "Color images", "choice", CHANNELS[0], choices=CHANNELS,
