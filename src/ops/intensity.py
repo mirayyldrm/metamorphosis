@@ -141,7 +141,10 @@ def _stretch_info(img: np.ndarray, p: dict) -> dict:
     else:
         channels = dict(zip("BGR", cv2.split(img)))
     pts = {name: _stretch_channel(ch, p["preset"], manual)[1] for name, ch in channels.items()}
-    info: dict = {f"(r1, s1, r2, s2) {name}": str(v) for name, v in pts.items()}
+    if len(pts) == 1:  # one curve: report the points it used, so the r1…s2 boxes can show them
+        info: dict = dict(zip(("r1", "s1", "r2", "s2"), next(iter(pts.values()))))
+    else:
+        info = {f"(r1, s1, r2, s2) {name}": str(v) for name, v in pts.items()}
     info["_points"] = pts
     return info
 
@@ -172,6 +175,31 @@ def _stretch_code(p: dict) -> str:
                    f"result = cv2.merge([stretch(b, *{pts['B']}), stretch(g, *{pts['G']}), stretch(r, *{pts['R']})])")
 
 
+def _stretch_curve(img: np.ndarray, p: dict) -> dict[str, np.ndarray]:
+    pts = _stretch_info(img, p)["_points"]
+    return {("" if name in ("gray", "L") else name): np.array([stretch_value(r, *_ordered(*v)) for r in range(256)])
+            for name, v in pts.items()}
+
+
+def _ordered(r1, s1, r2, s2):
+    return (r2, s2, r1, s1) if r1 > r2 else (r1, s1, r2, s2)
+
+
+def _stretch_handles(img: np.ndarray, p: dict) -> list[tuple[float, float]]:
+    r1, s1, r2, s2 = next(iter(_stretch_info(img, p)["_points"].values()))
+    return [(r1, s1), (r2, s2)]
+
+
+def _stretch_drag(img: np.ndarray, p: dict, index: int, r: int, s: int) -> dict:
+    """Dragging a point switches to Manual, starting from the points the preset computed."""
+    (r1, s1), (r2, s2) = _stretch_handles(img, p)
+    if index == 0:
+        r1, s1 = r, s
+    else:
+        r2, s2 = r, s
+    return {"preset": "Manual", "r1": r1, "s1": s1, "r2": r2, "s2": s2}
+
+
 _MANUAL = ("preset", ("Manual",))
 register(Operation(
     id="intensity.stretch", name="Contrast Stretching", section="C", chapter=CHAPTER,
@@ -182,13 +210,18 @@ register(Operation(
     params=(
         Param("preset", "Preset", "choice", PRESETS[0], choices=PRESETS,
               tooltip="How the two control points are chosen; Manual uses the sliders below"),
-        Param("r1", "r1", "int", 70, 0, 255, 1, active_when=_MANUAL, tooltip="Input level of the first point"),
-        Param("s1", "s1", "int", 0, 0, 255, 1, active_when=_MANUAL, tooltip="Output level of the first point"),
-        Param("r2", "r2", "int", 180, 0, 255, 1, active_when=_MANUAL, tooltip="Input level of the second point"),
-        Param("s2", "s2", "int", 255, 0, 255, 1, active_when=_MANUAL, tooltip="Output level of the second point"),
+        Param("r1", "r1", "int", 70, 0, 255, 1, active_when=_MANUAL, found=True,
+              tooltip="Input level of the first point (presets show the value they computed)"),
+        Param("s1", "s1", "int", 0, 0, 255, 1, active_when=_MANUAL, found=True,
+              tooltip="Output level of the first point (presets show the value they computed)"),
+        Param("r2", "r2", "int", 180, 0, 255, 1, active_when=_MANUAL, found=True,
+              tooltip="Input level of the second point (presets show the value they computed)"),
+        Param("s2", "s2", "int", 255, 0, 255, 1, active_when=_MANUAL, found=True,
+              tooltip="Output level of the second point (presets show the value they computed)"),
         Param("color_mode", "Color images", "choice", COLOR_MODES[0], choices=COLOR_MODES,
               tooltip="Luminance keeps the hue (stretches Lab L only); Per channel stretches B, G, R separately"),
     ),
     fn=contrast_stretching, code=_stretch_code, info=_stretch_info,
+    curve=_stretch_curve, handles=_stretch_handles, drag=_stretch_drag,
     tooltip="Piecewise-linear contrast stretching with presets",
 ))

@@ -67,6 +67,21 @@ _MANUAL_CODE = ("def equalize(ch):  # s_k = (L - 1) * sum_{j<=k} p_r(r_j)\n"
                 "    return cv2.LUT(ch, lut)\n\n")
 
 
+def _equalize_curve(img: np.ndarray, p: dict) -> tuple[np.ndarray, np.ndarray]:
+    """The mapping r -> s that equalization applied to the brightness channel of this image."""
+    if img.ndim == 2:
+        ch = img
+    elif p["channel"] == CHANNELS[0]:
+        ch = cv2.cvtColor(img, cv2.COLOR_BGR2YCrCb)[:, :, 0]
+    else:
+        ch = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)[:, :, 2]
+    out = _equalize_channel(ch, p["method"])
+    levels, first = np.unique(ch.ravel(), return_index=True)
+    lut = np.zeros(256)
+    lut[levels] = out.ravel()[first]
+    return np.arange(256), np.maximum.accumulate(lut)  # levels not in the image: keep the curve monotonic
+
+
 def _equalize_code(p: dict) -> str:
     manual = p["method"] == METHODS[1]
     code = _MANUAL_CODE if manual else ""
@@ -92,7 +107,7 @@ register(Operation(
                   tooltip="OpenCV's equalizeHist or the textbook CDF mapping written by hand"),
             Param("channel", "Color images", "choice", CHANNELS[0], choices=CHANNELS,
                   tooltip="Which brightness channel to equalize for color images")),
-    fn=equalize, code=_equalize_code, info=lambda img, p: {"_gray": img.ndim == 2},
+    fn=equalize, code=_equalize_code, info=lambda img, p: {"_gray": img.ndim == 2}, curve=_equalize_curve,
     hist_compare=True,
     tooltip="Histogram equalization (OpenCV or manual CDF mapping)",
 ))

@@ -267,3 +267,50 @@ def test_structuring_elements():
     assert morphology.structuring_element("Line (vertical)", 5).shape == (5, 1)
     cross = morphology.structuring_element("Cross", 3)
     assert cross.tolist() == [[0, 1, 0], [1, 1, 1], [0, 1, 0]]
+
+
+
+def test_kernels_match_the_slides():
+    assert filters.laplacian_kernel(1).tolist() == [[0, 1, 0], [1, -4, 1], [0, 1, 0]]
+    assert filters.laplacian_kernel(3).tolist() == [[2, 0, 2], [0, -8, 0], [2, 0, 2]]
+    assert filters.sobel_kernel(3).tolist() == [[-1, 0, 1], [-2, 0, 2], [-1, 0, 1]]
+    assert filters.sobel_kernel(3, y=True).tolist() == [[-1, -2, -1], [0, 0, 0], [1, 2, 1]]
+    assert filters.sobel_kernel(1).tolist() == [[-1, 0, 1]]
+    assert R.get("filters.mean").kernel({"k": 3}).sum() == pytest.approx(1.0)
+    assert R.get("filters.gaussian").kernel({"k": 5, "sigma": 1.0}).sum() == pytest.approx(1.0)
+
+
+def test_kernels_reproduce_their_filters():
+    """Filtering with the displayed kernel gives the filter's own result."""
+    import cv2
+    img = np.random.default_rng(3).integers(0, 256, (40, 50)).astype(np.float64)
+    lap = cv2.filter2D(img, cv2.CV_64F, filters.laplacian_kernel(3), borderType=cv2.BORDER_REFLECT_101)
+    assert np.allclose(lap, cv2.Laplacian(img, cv2.CV_64F, ksize=3))
+    sob = cv2.filter2D(img, cv2.CV_64F, filters.sobel_kernel(5), borderType=cv2.BORDER_REFLECT_101)
+    assert np.allclose(sob, cv2.Sobel(img, cv2.CV_64F, 1, 0, ksize=5))
+    u8 = img.astype(np.uint8)
+    unsharp_k = R.get("lab.unsharp").kernel({"amount": 1.5, "k": 5, "sigma": 0.0})
+    via_kernel = np.clip(cv2.filter2D(u8.astype(np.float64), -1, unsharp_k), 0, 255)
+    # The app rounds the blurred copy to 8 bits and truncates the result; the single kernel is exact float.
+    assert np.abs(via_kernel - R.get("lab.unsharp").fn(u8, 1.5, 5, 0.0)).max() <= 2
+
+
+def test_transfer_curves_match_the_operation():
+    """For point operations, mapping a ramp through the curve equals running the op on the ramp."""
+    ramp = np.arange(256, dtype=np.uint8).reshape(16, 16)
+    for op in R.all_ops():
+        if op.curve is None or op.id in ("histogram.equalize",):
+            continue
+        params = op.defaults()
+        curve = op.curve(ramp, params)
+        s = next(iter(curve.values())) if isinstance(curve, dict) else (curve[1] if curve is not None else None)
+        if s is None:
+            continue
+        assert np.array_equal(np.asarray(s).astype(np.uint8)[ramp], R.run(op, ramp, params).image), op.id
+
+
+def test_dragging_a_stretch_point_switches_to_manual():
+    op = R.get("intensity.stretch")
+    img = np.linspace(70, 160, 64 * 64).reshape(64, 64).astype(np.uint8)
+    change = op.drag(img, op.defaults(), 1, 200, 240)
+    assert change == {"preset": "Manual", "r1": 70, "s1": 0, "r2": 200, "s2": 240}

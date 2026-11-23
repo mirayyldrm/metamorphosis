@@ -32,6 +32,7 @@ register(Operation(
     summary="Replaces each pixel by the average of its k×k neighbourhood (all weights 1/k²). "
             "It reduces noise but also blurs edges; larger k blurs more.",
     params=(_k(1),), fn=mean_filter,
+    kernel=lambda p: np.full((p["k"], p["k"]), 1.0 / p["k"] ** 2),
     code=lambda p: f"result = cv2.blur(img, ({p['k']}, {p['k']}))",
     tooltip="Box (average) filter",
 ))
@@ -49,6 +50,7 @@ register(Operation(
     params=(_k(1), Param("sigma", "σ (sigma)", "float", 0.0, 0.0, 10.0, 0.1, widget="slider",
                          tooltip="Spread of the Gaussian; 0 = derived from k")),
     fn=gaussian_filter,
+    kernel=lambda p: np.outer(cv2.getGaussianKernel(p["k"], p["sigma"]), cv2.getGaussianKernel(p["k"], p["sigma"])),
     code=lambda p: f"result = cv2.GaussianBlur(img, ({p['k']}, {p['k']}), {p['sigma']})",
     tooltip="Gaussian smoothing",
 ))
@@ -64,12 +66,28 @@ register(Operation(
     summary="Nonlinear (order-statistics) filter: sorts the k×k neighbourhood and takes the middle value. "
             "Isolated salt-and-pepper pixels never reach the middle, so they vanish while edges stay sharp.",
     params=(_k(3),), fn=median_filter,
+    kernel=lambda p: np.ones((p["k"], p["k"])), kernel_note="window only: the median has no weights",
     code=lambda p: f"result = cv2.medianBlur(img, {p['k']})",
     tooltip="Median filter (best for salt-and-pepper noise)",
 ))
 
 
 # ----- derivatives -------------------------------------------------------------
+def laplacian_kernel(ksize: int) -> np.ndarray:
+    """The kernel cv2.Laplacian uses: its response to a single bright pixel (it is symmetric)."""
+    size = max(3, ksize)
+    delta = np.zeros((size + 2, size + 2))
+    delta[size // 2 + 1, size // 2 + 1] = 1
+    return cv2.Laplacian(delta, cv2.CV_64F, ksize=ksize)[1:-1, 1:-1]
+
+
+def sobel_kernel(ksize: int, y: bool = False) -> np.ndarray:
+    """Gx (or Gy) kernel as an outer product of a smoothing and a derivative filter."""
+    dx, dy = (0, 1) if y else (1, 0)
+    kx, ky = cv2.getDerivKernels(dx, dy, ksize)
+    return np.outer(ky, kx)
+
+
 def _smoothed(gray: np.ndarray, smooth: bool) -> np.ndarray:
     return cv2.GaussianBlur(gray, (5, 5), 0) if smooth else gray
 
@@ -109,7 +127,7 @@ register(Operation(
                   tooltip="Absolute value, min–max normalized, or sharpened image"),
             Param("c", "Sharpening strength c", "float", 1.0, 0.1, 5.0, 0.1, widget="slider",
                   active_when=("mode", (LAPLACE_MODES[2],)), tooltip="g = f − c·∇²f")),
-    fn=laplacian, input_kind="gray", code=_laplacian_code,
+    fn=laplacian, input_kind="gray", code=_laplacian_code, kernel=lambda p: laplacian_kernel(int(p["ksize"])),
     tooltip="Second-derivative edges and Laplacian sharpening",
 ))
 
@@ -169,5 +187,6 @@ register(Operation(
             Param("smooth", "Gaussian 5×5 pre-smoothing", "bool", True, tooltip="Reduce noise before differentiating"),
             Param("ksize", "ksize", "choice", "3", choices=KSIZES, tooltip="Sobel kernel size")),
     fn=sobel, input_kind="gray", code=_sobel_code,
+    kernel=lambda p: sobel_kernel(int(p["ksize"]), y=p["mode"] == SOBEL_MODES[1]),
     tooltip="Sobel X / Y edges, magnitude and direction",
 ))

@@ -148,6 +148,7 @@ class MainWindow(OperationFlowMixin, FileActionsMixin, QMainWindow):
         self.setCorner(Qt.Corner.BottomLeftCorner, Qt.DockWidgetArea.LeftDockWidgetArea)
 
         self.theory = TheoryPanel(self.colors)
+        self.theory.paramsDragged.connect(self.op_panel.set_params)  # dragging a curve point edits the params
         # Our own QTabWidgets instead of QMainWindow.tabifyDockWidget: Qt 6.12 leaves a stale
         # tab bar painted over the content when two tabified groups share the bottom area.
         self.analysis_tabs = QTabWidget()

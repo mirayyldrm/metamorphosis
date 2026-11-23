@@ -84,6 +84,13 @@ def _threshold_code(p: dict) -> str:
     return code + ("\nresult = 255 - result  # invert: objects darker than the background" if p["invert"] else "")
 
 
+def _threshold_curve(gray: np.ndarray, p: dict) -> tuple[np.ndarray, np.ndarray]:
+    t = _threshold(gray, p["method"], p["T"], False)[1]["T"]
+    r = np.arange(256)
+    s = np.where(r > t, 255, 0)
+    return r, (255 - s) if p["invert"] else s
+
+
 THRESH_FORMULAS = {
     THRESH_METHODS[0]: r"$g(x,y) = 255\ \mathrm{if}\ f(x,y) > T,\ \mathrm{else}\ 0$",
     THRESH_METHODS[1]: r"$T_{k+1} = \frac{\mu_1(T_k) + \mu_2(T_k)}{2},\quad \mathrm{stop\ when}\ |T_{k+1} - T_k| < 0.5$",
@@ -102,7 +109,7 @@ register(Operation(
                   tooltip="Fixed threshold for Manual; Iterative and Otsu show the T they found here"),
             Param("invert", "Invert (objects darker than background)", "bool", False,
                   tooltip="Swap black and white, like THRESH_BINARY_INV")),
-    fn=threshold, input_kind="gray", code=_threshold_code,
+    fn=threshold, input_kind="gray", code=_threshold_code, curve=_threshold_curve,
     # "_input" lets the histogram dock draw T over the histogram of the image that was thresholded.
     info=lambda img, p: {**_threshold(img, p["method"], p["T"], p["invert"])[1], "_input": img},
     tooltip="Global (manual or iterative) or Otsu threshold",
@@ -154,7 +161,9 @@ def _morph(op_id: str, name: str, formula: str, summary: str, cv_op: str, toolti
         return _se_code(p) + f"result = {call}"
 
     register(Operation(id=f"morph.{op_id}", name=name, section="F", chapter=CHAPTER_M, formula=formula,
-                       summary=summary, params=SE_PARAMS, fn=fn, input_kind="binary", code=code, tooltip=tooltip))
+                       summary=summary, params=SE_PARAMS, fn=fn, input_kind="binary", code=code, tooltip=tooltip,
+                       kernel=lambda p: structuring_element(p["shape"], p["size"]),
+                       kernel_note="structuring element B (1 = part of B)"))
 
 
 _morph("erode", "Erode", r"$A \ominus B = \{\, z \mid (B)_z \subseteq A \,\}$",

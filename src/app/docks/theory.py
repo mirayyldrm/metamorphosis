@@ -11,12 +11,14 @@ import numpy as np
 from matplotlib.font_manager import FontProperties
 from matplotlib.figure import Figure
 from matplotlib.mathtext import MathTextParser
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QFontDatabase, QGuiApplication, QPixmap
 from PySide6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QPlainTextEdit, QPushButton, QScrollArea, QVBoxLayout,
                                QWidget)
 
+from app.docks.curve import MathPlot
 from app.theme import ThemeColors
+from core.utils import ensure_gray
 from core import registry as R
 from core.registry import Operation
 
@@ -47,6 +49,8 @@ def render_formula(tex: str, color: str, px: int = 30, dpr: float = 2.0, max_wid
 
 
 class TheoryPanel(QWidget):
+    paramsDragged = Signal(dict)  # parameter changes from dragging a point on the transfer curve
+
     def __init__(self, colors: ThemeColors, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setObjectName("TheoryPanel")
@@ -56,6 +60,7 @@ class TheoryPanel(QWidget):
         self._info: dict[str, Any] = {}
         self._formula_width = 0
         self._formula_tex = ""
+        self._input: np.ndarray | None = None
 
         self.stripe = QFrame()
         self.stripe.setFixedWidth(4)
@@ -103,19 +108,42 @@ class TheoryPanel(QWidget):
         code_row.addWidget(self.copy_btn)
         code_row.addStretch(1)
 
+        # Right column: live transfer curve or kernel / structuring element of the selected operation.
+        self.plot = MathPlot(colors)
+        self.plot.handleMoved.connect(self._handle_moved)
+        self.plot_note = QLabel("")
+        self.plot_note.setObjectName("Muted")
+        self.plot_note.setWordWrap(True)
+        self.plot_note.setFixedWidth(240)
+        right = QVBoxLayout()
+        right.setContentsMargins(0, 0, 0, 0)
+        right.addWidget(self.plot)
+        right.addWidget(self.plot_note)
+        right.addStretch(1)
+        self.plot_box = QWidget()
+        self.plot_box.setLayout(right)
+
+        left = QVBoxLayout()
+        left.setSpacing(6)
+        left.addLayout(head)
+        left.addWidget(self.formula)
+        left.addWidget(self.summary)
+        left.addWidget(self.params)
+        left.addWidget(self.info_caption)
+        left.addWidget(self.info)
+        left.addLayout(code_row)
+        left.addWidget(self.code)
+        left.addStretch(1)
+        content = QHBoxLayout()
+        content.setSpacing(14)
+        content.addLayout(left, 1)
+        content.addWidget(self.plot_box, 0, Qt.AlignmentFlag.AlignTop)
+
         body = QWidget()
         lay = QVBoxLayout(body)
         lay.setContentsMargins(16, 12, 16, 12)
         lay.setSpacing(6)
-        lay.addLayout(head)
-        lay.addWidget(self.formula)
-        lay.addWidget(self.summary)
-        lay.addWidget(self.params)
-        lay.addWidget(self.info_caption)
-        lay.addWidget(self.info)
-        lay.addLayout(code_row)
-        lay.addWidget(self.code)
-        lay.addStretch(1)
+        lay.addLayout(content, 1)
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setWidget(body)
@@ -142,6 +170,7 @@ class TheoryPanel(QWidget):
 
     def set_colors(self, colors: ThemeColors) -> None:
         self._colors = colors
+        self.plot.set_colors(colors)
         self._refresh()
 
     def _refresh(self) -> None:
@@ -152,11 +181,13 @@ class TheoryPanel(QWidget):
         if not has:
             self.info.setVisible(False)
             self.info_caption.setVisible(False)
+            self.plot_box.setVisible(False)
         self.copy_btn.setVisible(has and self.code_toggle.isChecked())
         self.code.setVisible(has and self.code_toggle.isChecked())
         if not has:
             return
         sec = R.section(op.section)
+        self._refresh_plot()
         self.stripe.setStyleSheet(f"background: {sec.accent}; border-radius: 2px;")
         self.section.setText(sec.title.upper())
         self.chapter.setText(op.chapter)
@@ -172,9 +203,14 @@ class TheoryPanel(QWidget):
         self._refresh_info()
         self._refresh_code()
 
+    def _formula_room(self) -> int:
+        """Width left for the formula next to the plot."""
+        plot = 254 if self.plot_box.isVisible() else 0
+        return max(240, self.width() - 48 - plot)
+
     def _render_formula(self) -> None:
         if self._op is not None:
-            width = max(280, self.width() - 48)
+            width = self._formula_room()
             self._formula_width = width
             self._formula_tex = self._op.formula_of(self._params)
             self.formula.setPixmap(render_formula(self._formula_tex, self._colors.text, max_width=width))
@@ -186,11 +222,64 @@ class TheoryPanel(QWidget):
         self._params = self._op.coerce(params)
         if self._op.formula_of(self._params) != self._formula_tex:
             self._render_formula()
+        self._refresh_plot()
         self._refresh_code()
+
+    def set_input(self, img: np.ndarray | None) -> None:
+        """The image the selected operation would run on (the current Result), for live curves."""
+        self._input = img
+        if self._op is not None:
+            self._refresh_plot()
+
+    def _op_input(self) -> np.ndarray | None:
+        if self._input is None or self._op is None:
+            return None
+        return ensure_gray(self._input)[0] if self._op.input_kind != "any" else self._input
+
+    def _refresh_plot(self) -> None:
+        """Transfer curve for point operations, kernel / SE grid for filters and morphology."""
+        op, params = self._op, self._params
+        accent = R.section(op.section).accent
+        note = ""
+        try:
+            img = self._op_input()
+            if op.curve is not None and (img is not None or not op.handles):
+                curve = op.curve(img if img is not None else np.arange(256, dtype=np.uint8).reshape(16, 16), params)
+            else:
+                curve = None
+            if curve is not None:
+                curves = curve if isinstance(curve, dict) else {"": np.asarray(curve[1])}
+                handles = op.handles(img, params) if op.handles and img is not None else []
+                self.plot.show_curve(curves, accent, handles)
+                note = "Dashed line: identity s = r." + (" Dragging switches to Manual." if handles else "")
+            elif op.kernel is not None:
+                k = op.kernel(params)
+                binary = op.kernel_note.startswith("structuring")
+                title = f"{'B' if binary else 'Kernel'} {k.shape[0]}×{k.shape[1]}"
+                if not binary and not op.kernel_note:
+                    title += f"   (sum = {k.sum():.3g})"
+                self.plot.show_kernel(k, title, binary=binary)
+                note = op.kernel_note
+            else:
+                self.plot_box.setVisible(False)
+                return
+        except Exception:  # a plot must never break the dock
+            self.plot_box.setVisible(False)
+            return
+        self.plot_note.setText(note)
+        was_visible = self.plot_box.isVisible()
+        self.plot_box.setVisible(True)
+        if not was_visible:
+            self._render_formula()
+
+    def _handle_moved(self, index: int, r: int, s: int) -> None:
+        img = self._op_input()
+        if self._op is not None and self._op.drag is not None and img is not None:
+            self.paramsDragged.emit(self._op.drag(img, self._params, index, r, s))
 
     def resizeEvent(self, event) -> None:  # noqa: N802
         super().resizeEvent(event)
-        if abs(max(280, self.width() - 48) - self._formula_width) > 24:  # avoid re-rendering on every pixel
+        if abs(self._formula_room() - self._formula_width) > 24:  # avoid re-rendering on every pixel
             self._render_formula()
 
     def _refresh_info(self) -> None:

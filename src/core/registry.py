@@ -127,8 +127,15 @@ class Operation:
     input_kind: InputKind = "any"
     instant: bool = False
     heavy: bool = False
-    curve: Callable[[np.ndarray, dict], tuple[np.ndarray, np.ndarray]] | None = None
+    # (input image, params) -> (r, s) or {label: s}: the transfer function s = T(r) of a point operation
+    curve: Callable[[np.ndarray, dict], Any] | None = None
+    # (input image, params) -> [(r, s), ...] control points that can be dragged on the curve
+    handles: Callable[[np.ndarray, dict], list[tuple[float, float]]] | None = None
+    # (input image, params, handle index, r, s) -> parameter changes for a dragged point
+    drag: Callable[[np.ndarray, dict, int, int, int], dict] | None = None
+    # params -> 2-D array: the filter kernel or structuring element shown in the Theory dock
     kernel: Callable[[dict], np.ndarray] | None = None
+    kernel_note: str = ""  # e.g. "nonlinear: no weights" for the median filter
     # (params merged with the last run's info) -> equivalent Python/OpenCV snippet that assigns `result`
     code: Callable[[dict], str] | None = None
     # (input image, params) -> values shown after a run: Otsu T, the affine matrix, used points, ...

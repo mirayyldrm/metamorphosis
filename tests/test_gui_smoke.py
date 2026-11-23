@@ -210,3 +210,35 @@ def test_theory_formula_switches_with_the_method(window):
     window.op_panel.set_params({"method": "Manual (fixed T)"})
     assert window.theory._formula_tex == th.formula_of({"method": "Manual (fixed T)"})
     assert window.op_panel._form._labels["T"].text() == "T"          # active again: plain label
+
+
+def test_dragging_the_curve_edits_the_stretch_points(window):
+    window.load_sample("low_contrast")
+    op = R.get("intensity.stretch")
+    window.op_panel.select_op(op)
+    assert window.theory.plot_box.isVisible() and window.theory.plot._handles   # curve with 2 points
+    window.theory._handle_moved(1, 200, 240)
+    values = window.op_panel.params()
+    assert values["preset"] == "Manual" and (values["r2"], values["s2"]) == (200, 240)
+    assert values["r1"] == window.theory.plot._handles[0][0]                     # other point kept
+
+
+def test_kernel_and_se_views(window):
+    window.load_sample("holes")
+    window.op_panel.select_op(R.get("filters.gaussian"))
+    assert window.theory.plot._last[0] == "show_kernel"
+    window.op_panel.select_op(R.get("morph.open"))
+    assert window.theory.plot._last[0] == "show_kernel" and "structuring" in window.theory.plot_note.text()
+    window.op_panel.select_op(R.get("basics.flip_h"))
+    assert not window.theory.plot_box.isVisible()
+
+
+def test_stretch_preset_shows_the_points_it_used(window):
+    window.load_sample("low_contrast")
+    op = R.get("intensity.stretch")
+    window.op_panel.select_op(op)
+    window.preview(op, window.op_panel.params())
+    r1, s1, r2, s2 = next(iter(window._preview[2].info["_points"].values()))
+    values = window.op_panel.params()
+    assert (values["r1"], values["r2"]) == (r1, r2) and "found" in window.op_panel._form._labels["r1"].text()
+    assert f"r1={r1}" in window.sb_last.text() and f"r2={r2}" in window.sb_last.text()

@@ -170,6 +170,7 @@ class OperationFlowMixin:
         self.result_panel.set_image(current)
         self.history.set_entries(self.state.entries(), self.state.index)
         self.histogram.set_images(self.state.original, current)
+        self.theory.set_input(current)
         if current is not None:
             h, w = current.shape[:2]
             self.op_panel.set_image_size((w, h))
