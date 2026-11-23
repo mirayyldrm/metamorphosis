@@ -16,6 +16,7 @@ from app.docks.theory import TheoryPanel
 from app.empty_state import empty_state, result_placeholder
 from app.docks.histogram import HistogramPanel
 from app.dialogs.shootout import ShootoutDialog
+from app.dialogs.webcam import WebcamDialog, open_camera
 from app.docks.history import HistoryPanel
 from app.docks.inspector import InspectorPanel
 from app.compare import VIEW_MODES, CompareMixin
@@ -220,6 +221,8 @@ class MainWindow(CompareMixin, PipelineActionsMixin, OperationFlowMixin, FileAct
         m = mb.addMenu("&Tools")
         self.act_shootout = m.addAction("Filter Shoot-out (mean vs Gaussian vs median)…", self.show_shootout)
         self.act_shootout.setToolTip("Compare the three smoothing filters on the current Result, with PSNR")
+        self.act_webcam = m.addAction("Webcam Live Mode…", self.open_webcam)
+        self.act_webcam.setToolTip("Apply the selected operation to the camera stream")
         m.setToolTipsVisible(True)
         m = mb.addMenu("&Help")
         m.addAction(self.act_about)
@@ -323,6 +326,19 @@ class MainWindow(CompareMixin, PipelineActionsMixin, OperationFlowMixin, FileAct
         dialog = self.shootout_dialog()
         if dialog is not None:
             dialog.exec()
+
+    def open_webcam(self, capture=None) -> WebcamDialog | None:
+        """Open the live view; without a camera, say so and disable the menu entry."""
+        capture = capture or open_camera()
+        if capture is None:
+            self.act_webcam.setEnabled(False)
+            self.act_webcam.setText("Webcam Live Mode (no camera found)")
+            QMessageBox.information(self, "No camera", "No camera could be opened, so live mode is disabled.")
+            return None
+        dialog = WebcamDialog(capture, lambda: (self.op_panel._op, self.op_panel.params()),
+                              lambda frame: self.load_image(frame, "Webcam snapshot", None, []), self)
+        dialog.show()
+        return dialog
 
     def about_box(self) -> QMessageBox:
         """The About dialog (built separately so tests and screenshots can show it non-modally)."""

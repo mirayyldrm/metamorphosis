@@ -474,3 +474,33 @@ def test_skin_detection_finds_the_skin_swatch():
     wheel = load_sample("wheel")                              # patch (120, 160, 225) BGR: Cr 164, Cb 97
     mask = matisse.skin_mask(wheel, 133, 173, 77, 127, "Mask")
     assert mask[252:316, 446:488].mean() > 200 and mask[66:134, 446:488].mean() < 10   # skin yes, red no
+
+
+
+# ----- Botticelli Atelier ---------------------------------------------------------------
+from ops import botticelli  # noqa: E402
+
+
+def test_pencil_sketch_steps_and_division():
+    from core.samples import load_sample
+    img = load_sample("tiling")
+    sketch = botticelli.pencil_sketch(img, 21, False)
+    assert sketch.ndim == 2 and sketch.mean() > 200                   # mostly white paper
+    steps = botticelli.pencil_sketch(img, 21, True)
+    assert steps.shape[:2] == (480, 640) and steps.ndim == 3          # 2×2 half-size tiles
+
+
+def test_emboss_kernels_turn_with_the_light():
+    assert botticelli.emboss_kernel("Top-left").tolist() == [[-2, -1, 0], [-1, 0, 1], [0, 1, 2]]
+    assert botticelli.emboss_kernel("Top").tolist() == [[-1, -2, -1], [0, 0, 0], [1, 2, 1]]
+    assert botticelli.emboss_kernel("Right").tolist() == np.rot90(botticelli.emboss_kernel("Top"), -1).tolist()
+    flat = np.full((10, 10), 90, np.uint8)
+    assert np.all(botticelli.emboss(flat, "Top", 1.0) == 128)         # no edges: mid-gray
+
+
+def test_pop_art_and_cartoon_shapes():
+    from core.samples import load_sample
+    img = load_sample("low_contrast")
+    assert botticelli.pop_art(img, 2).shape == (480, 640, 3)
+    toon = botticelli.cartoon(img, 4, 9, 2.0)
+    assert toon.shape == img.shape and len(np.unique(toon.reshape(-1, 3), axis=0)) <= 5   # 4 colors + black

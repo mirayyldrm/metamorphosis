@@ -9,6 +9,6 @@ def load_all() -> None:
     if _loaded:
         return
     # Import order = order in the operations tree.
-    from ops import basics, affine, intensity, filters, histogram, morphology, caravaggio, noise, escher, mondrian, matisse  # noqa: F401, I001
+    from ops import basics, affine, intensity, filters, histogram, morphology, caravaggio, noise, escher, mondrian, matisse, botticelli  # noqa: F401, I001
 
     _loaded = True

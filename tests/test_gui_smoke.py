@@ -40,8 +40,13 @@ def test_every_operation_runs_through_the_window(window, qapp):
         else:
             window.preview(op, op.defaults())
             window.apply(op, op.defaults())
-        qapp.processEvents()
+        window.runner.wait()                      # heavy ops (k-means, cartoon) finish in the worker
+        for _ in range(3):
+            qapp.processEvents()
+        assert window.state.entries()[-1].op_id == op.id, op.id      # really committed to History
         assert window.state.current.dtype == np.uint8
+        if window.state.current.size > 4 * 640 * 480:                # keep chained results small
+            window.reset()
     ARTIFACTS.mkdir(exist_ok=True)
     window.grab().save(str(ARTIFACTS / "smoke_all_ops.png"))
 
@@ -364,3 +369,42 @@ def test_clicking_the_image_sets_the_region_growing_seed(window):
     values = window.op_panel.params()
     assert (values["seed_x"], values["seed_y"]) == (123, 45)
     assert window.op_panel._form.sliders["seed_x"].maximum() == 639   # x ∈ [0, W − 1]
+
+
+
+class FakeCamera:
+    """Stands in for cv2.VideoCapture: returns sample frames, no real camera needed."""
+
+    def __init__(self):
+        from core.samples import load_sample
+        self.frame = load_sample("wheel")
+        self.released = False
+
+    def read(self):
+        return True, self.frame.copy()
+
+    def release(self):
+        self.released = True
+
+
+def test_webcam_live_mode_with_a_fake_camera(window, qapp):
+    cam = FakeCamera()
+    window.op_panel.select_op(R.get("intensity.negative"))
+    dialog = window.open_webcam(cam)
+    dialog.tick()
+    assert not dialog.result_view.pixmap().isNull() and "Negative" in dialog.status.text()
+    window.op_panel.select_op(R.get("matisse.kmeans"))               # heavy: not run live
+    dialog.tick()
+    assert "too slow" in dialog.status.text()
+    dialog._snapshot()                                               # frame becomes the Original
+    assert window.state.name == "Webcam snapshot" and window.state.original.shape == cam.frame.shape
+    dialog.close()
+    assert cam.released
+
+
+def test_webcam_is_disabled_without_a_camera(window, monkeypatch):
+    import app.main_window as mw
+    from PySide6.QtWidgets import QMessageBox
+    monkeypatch.setattr(mw, "open_camera", lambda: None)
+    monkeypatch.setattr(QMessageBox, "information", lambda *a, **k: None)
+    assert window.open_webcam() is None and not window.act_webcam.isEnabled()
