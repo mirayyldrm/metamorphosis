@@ -1,9 +1,8 @@
 """The app icon, drawn in code: an original square → hexagon motif (no artwork is copied).
 
-Two variants are offered for review:
-- "nested": a square inside a half-morphed shape inside a hexagon, like
-  successive dilations (Ch.4);
-- "strip": three tiles along a diagonal morphing from square to hexagon.
+A square inside a half-morphed shape inside a hexagon, like successive
+dilations (Ch.4), in the Magritte, Caravaggio and Escher accents.
+Chosen by Miray at the Phase 0 checkpoint (23 Nov).
 """
 
 from __future__ import annotations
@@ -16,8 +15,9 @@ from core.samples import morph_outline
 
 TILE = "#1B1916"
 TILE_EDGE = "#3D3832"
-ICON_VARIANT = "nested"  # Miray picks the final variant at the Phase 0 checkpoint
 ICON_SIZES = (16, 24, 32, 48, 64, 128, 256)
+# (morph t, size relative to the icon, color): outer hexagon → half-morph → inner square
+LAYERS = ((1.0, 0.33, ESCHER), (0.5, 0.215, CARAVAGGIO), (0.0, 0.115, MAGRITTE))
 
 
 def _shape(cx: float, cy: float, size: float, t: float) -> QPolygonF:
@@ -25,7 +25,7 @@ def _shape(cx: float, cy: float, size: float, t: float) -> QPolygonF:
     return QPolygonF([QPointF(cx + size * x, cy - size * y) for x, y in pts])
 
 
-def draw_icon(size: int, variant: str = ICON_VARIANT) -> QImage:
+def draw_icon(size: int) -> QImage:
     """Render the icon at `size`×`size` pixels with a transparent margin."""
     img = QImage(size, size, QImage.Format.Format_ARGB32_Premultiplied)
     img.fill(Qt.GlobalColor.transparent)
@@ -40,21 +40,15 @@ def draw_icon(size: int, variant: str = ICON_VARIANT) -> QImage:
         p.drawPath(tile)
     p.setPen(Qt.PenStyle.NoPen)
     c = size / 2
-    if variant == "strip":
-        for i, (t, color) in enumerate(((0.0, MAGRITTE), (0.5, CARAVAGGIO), (1.0, ESCHER))):
-            pos = size * (0.27 + 0.23 * i)
-            p.setBrush(QBrush(QColor(color)))
-            p.drawPolygon(_shape(pos, pos, size * 0.115, t))
-    else:
-        for t, scale, color in ((1.0, 0.33, ESCHER), (0.5, 0.215, CARAVAGGIO), (0.0, 0.115, MAGRITTE)):
-            p.setBrush(QBrush(QColor(color)))
-            p.drawPolygon(_shape(c, c, size * scale, t))
+    for t, scale, color in LAYERS:
+        p.setBrush(QBrush(QColor(color)))
+        p.drawPolygon(_shape(c, c, size * scale, t))
     p.end()
     return img
 
 
-def app_icon(variant: str = ICON_VARIANT) -> QIcon:
+def app_icon() -> QIcon:
     icon = QIcon()
     for s in ICON_SIZES:
-        icon.addPixmap(QPixmap.fromImage(draw_icon(s, variant)))
+        icon.addPixmap(QPixmap.fromImage(draw_icon(s)))
     return icon

@@ -467,7 +467,8 @@ These override anything below that conflicts with them. Don't ask about them aga
 - **App name:** *Metamorphosis*, a nod to the Escher work that opens Ch.4.
   - Window title: "Metamorphosis — COMP 4360 Image Lab".
   - The exe is still `DIP_Midterm.exe`.
-- **Icon:** an original, simple geometric motif, e.g. a square morphing into a hexagon. No copy of Escher's work and no painting images anywhere.
+- **Icon:** an original, simple geometric motif. No copy of Escher's work and no painting images anywhere.
+  - Chosen at the Phase 0 checkpoint: variant (a) "nested" — a square inside a half-morphed shape inside a hexagon (Magritte, Caravaggio and Escher accents), like successive dilations. Drawn in code by `app/icon.py`.
 - **Theme "Gallery"** (dark, default):
   - background #1B1916, panels #25221E, text #EDE6DA;
   - main accent: Escher gray-green #6C9A8B.

@@ -14,7 +14,7 @@
 .venv/bin/python -m pytest                           # all tests (Qt offscreen)
 .venv/bin/python src/main.py --selftest report.txt   # headless self-test (exit 0/1)
 .venv/bin/python tools/make_screenshots.py           # checkpoint screenshots -> tests/artifacts/screens/
-.venv/bin/python tools/make_icon.py [nested|strip]   # regenerate src/assets/app.ico, app.png, splash.png
+.venv/bin/python tools/make_icon.py                  # regenerate src/assets/app.ico, app.png, splash.png
 .venv/bin/pyinstaller DIP_Midterm.spec --noconfirm --clean && ./dist/DIP_Midterm --selftest selftest_report.txt
 .venv/bin/python tools/make_build_kit.py             # DIP_Midterm_build_kit.zip for the Windows PC
 ```

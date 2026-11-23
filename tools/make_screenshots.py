@@ -82,18 +82,18 @@ def compose(parts: list[tuple[QImage, str]], bg: str, fg: str, cols: int, pad: i
 
 
 def icon_sheet() -> QImage:
+    """The app icon at 256/64/32/16 px on both theme backgrounds."""
     parts = []
-    for variant, label in (("nested", "(a) nested — square ⊂ morph ⊂ hexagon"), ("strip", "(b) strip — square → hexagon")):
-        for bg in (theme.DARK.bg, theme.LIGHT.bg):
-            tile = QImage(560, 300, QImage.Format.Format_RGB32)
-            tile.fill(QColor(bg))
-            p = QPainter(tile)
-            x = 20
-            for s in (256, 64, 32, 16):
-                p.drawImage(x, (300 - s) // 2, draw_icon(s, variant))
-                x += s + 40
-            p.end()
-            parts.append((tile, f"{label} · {'dark' if bg == theme.DARK.bg else 'light'} · 256/64/32/16 px"))
+    for bg, name in ((theme.DARK.bg, "dark"), (theme.LIGHT.bg, "light")):
+        tile = QImage(560, 300, QImage.Format.Format_RGB32)
+        tile.fill(QColor(bg))
+        p = QPainter(tile)
+        x = 20
+        for s in (256, 64, 32, 16):
+            p.drawImage(x, (300 - s) // 2, draw_icon(s))
+            x += s + 40
+        p.end()
+        parts.append((tile, f"{name} background · 256/64/32/16 px"))
     return compose(parts, theme.DARK.panel, theme.DARK.text, cols=2)
 
 
@@ -134,7 +134,7 @@ def main() -> int:
     c = theme.DARK
     compose(panels, c.bg, c.text, cols=2).save(str(out / "05_section_accents.png"))
 
-    icon_sheet().save(str(out / "06_icon_options.png"))
+    icon_sheet().save(str(out / "06_icon.png"))
     samples_sheet().save(str(out / "07_samples.png"))
 
     win = make_window("dark", (1280, 800))

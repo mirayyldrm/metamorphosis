@@ -1,6 +1,6 @@
 """Generate src/assets/app.ico, app.png and splash.png from the code-drawn icon.
 
-    .venv/bin/python tools/make_icon.py [variant]     # variant: nested (default) or strip
+    .venv/bin/python tools/make_icon.py
 
 The .ico holds PNG-compressed images at 16–256 px (supported since Windows Vista),
 written by hand so no extra dependency is needed.
@@ -20,7 +20,7 @@ sys.path.insert(0, str(ROOT / "src"))
 from PySide6.QtCore import QBuffer, QByteArray, QIODevice, QRect, Qt  # noqa: E402
 from PySide6.QtGui import QColor, QFont, QGuiApplication, QImage, QPainter  # noqa: E402
 
-from app.icon import ICON_SIZES, ICON_VARIANT, draw_icon  # noqa: E402
+from app.icon import ICON_SIZES, draw_icon  # noqa: E402
 from app.theme import DARK  # noqa: E402
 
 ASSETS = ROOT / "src" / "assets"
@@ -34,8 +34,8 @@ def png_bytes(img: QImage) -> bytes:
     return bytes(data)
 
 
-def write_ico(path: Path, variant: str) -> None:
-    pngs = [(s, png_bytes(draw_icon(s, variant))) for s in ICON_SIZES]
+def write_ico(path: Path) -> None:
+    pngs = [(s, png_bytes(draw_icon(s))) for s in ICON_SIZES]
     header = struct.pack("<HHH", 0, 1, len(pngs))       # reserved, type=icon, count
     offset = len(header) + 16 * len(pngs)
     entries, blobs = b"", b""
@@ -47,7 +47,7 @@ def write_ico(path: Path, variant: str) -> None:
     path.write_bytes(header + entries + blobs)
 
 
-def make_splash(variant: str) -> QImage:
+def make_splash() -> QImage:
     w, h = 520, 300
     img = QImage(w, h, QImage.Format.Format_RGB32)
     img.fill(QColor(DARK.bg))
@@ -55,7 +55,7 @@ def make_splash(variant: str) -> QImage:
     p.setRenderHint(QPainter.RenderHint.Antialiasing)
     p.setPen(QColor(DARK.border))
     p.drawRect(0, 0, w - 1, h - 1)
-    p.drawImage(40, (h - 128) // 2, draw_icon(128, variant))
+    p.drawImage(40, (h - 128) // 2, draw_icon(128))
     title = QFont()
     title.setPixelSize(34)
     title.setBold(True)
@@ -76,13 +76,12 @@ def make_splash(variant: str) -> QImage:
 
 
 def main() -> int:
-    variant = sys.argv[1] if len(sys.argv) > 1 else ICON_VARIANT
     _app = QGuiApplication.instance() or QGuiApplication([])
     ASSETS.mkdir(parents=True, exist_ok=True)
-    write_ico(ASSETS / "app.ico", variant)
-    draw_icon(256, variant).save(str(ASSETS / "app.png"))
-    make_splash(variant).save(str(ASSETS / "splash.png"))
-    print(f"Wrote app.ico, app.png and splash.png ({variant}) to {ASSETS}")
+    write_ico(ASSETS / "app.ico")
+    draw_icon(256).save(str(ASSETS / "app.png"))
+    make_splash().save(str(ASSETS / "splash.png"))
+    print(f"Wrote app.ico, app.png and splash.png to {ASSETS}")
     return 0
 
 
