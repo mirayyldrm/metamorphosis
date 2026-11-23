@@ -8,6 +8,7 @@ def load_all() -> None:
     global _loaded
     if _loaded:
         return
-    from ops import basics, intensity  # noqa: F401  (imports register operations)
+    # Import order = order in the operations tree.
+    from ops import basics, affine, intensity, filters, histogram, morphology  # noqa: F401, I001
 
     _loaded = True

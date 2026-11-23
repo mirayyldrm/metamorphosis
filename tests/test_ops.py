@@ -1,11 +1,12 @@
-"""Known-value tests for the operations implemented so far."""
+"""Known-value tests for the A–F operations (SPEC §12)."""
 
 from __future__ import annotations
 
 import numpy as np
 import pytest
 
-from ops import basics, intensity
+from core import registry as R
+from ops import affine, basics, filters, histogram, intensity, morphology
 
 
 def test_grayscale_weights():
@@ -62,3 +63,207 @@ def test_gamma_direction():
 
 def test_gamma_lut_value():
     assert intensity.gamma_lut(0.5)[64] == round(255 * (64 / 255) ** 0.5)
+
+
+# ----- C · intensity --------------------------------------------------------------
+def test_negative_known_values(gray):
+    assert intensity.negative(np.array([[0, 255, 100]], np.uint8)).tolist() == [[255, 0, 155]]
+    assert np.array_equal(intensity.negative(intensity.negative(gray)), gray)
+
+
+def test_contrast_stretch_identity_and_known_points(gray):
+    assert np.array_equal(intensity.contrast_stretch(gray, 0, 0, 255, 255), gray)
+    lut = intensity.contrast_stretch(np.arange(256, dtype=np.uint8).reshape(16, 16), 50, 0, 150, 255).ravel()
+    assert lut[0] == 0 and lut[50] == 0 and lut[150] == 255 and lut[255] == 255
+    assert lut[100] == round((255 - 0) / (150 - 50) * (100 - 50) + 0)  # middle piece: (s2-s1)/(r2-r1)·(r-r1)+s1
+
+
+def test_contrast_stretch_threshold_special_case_is_binary():
+    ramp = np.arange(256, dtype=np.uint8).reshape(16, 16)
+    out = intensity.contrast_stretch(ramp, 128, 0, 128, 255).ravel()
+    assert set(np.unique(out)) == {0, 255} and out[128] == 0 and out[129] == 255
+
+
+def test_contrast_stretch_swaps_crossed_points():
+    ramp = np.arange(256, dtype=np.uint8).reshape(16, 16)
+    a = intensity.contrast_stretch(ramp, 200, 255, 50, 0)
+    b = intensity.contrast_stretch(ramp, 50, 0, 200, 255)
+    assert np.array_equal(a, b)
+
+
+def test_auto_stretch_uses_full_range():
+    img = np.linspace(70, 160, 64 * 64).reshape(64, 64).astype(np.uint8)
+    out = intensity.contrast_stretching(img)
+    assert out.min() == 0 and out.max() == 255
+
+
+def test_luminance_stretch_keeps_hue_better_than_per_channel():
+    import cv2
+    img = np.zeros((10, 10, 3), np.uint8)
+    img[:, :5] = (60, 80, 120)
+    img[:, 5:] = (90, 100, 110)
+    hue = lambda x: cv2.cvtColor(x, cv2.COLOR_BGR2HSV)[..., 0].astype(int)  # noqa: E731
+    lum = intensity.contrast_stretching(img, color_mode="Luminance (Lab L)")
+    per = intensity.contrast_stretching(img, color_mode="Per channel")
+    assert np.abs(hue(lum) - hue(img)).mean() < np.abs(hue(per) - hue(img)).mean()
+
+
+# ----- B · affine ------------------------------------------------------------------
+def test_rotation_zero_is_identity_and_90_expands(color):
+    assert np.array_equal(affine.rotate(color, 0.0, expand=True, interpolation="Nearest"), color)
+    h, w = color.shape[:2]
+    assert affine.rotate(color, 90.0, expand=True).shape[:2] == (w, h)
+    assert affine.rotate(color, 45.0, expand=False).shape == color.shape   # slide behavior: same canvas
+
+
+def test_fit_matrix_bounding_box():
+    M, size = affine.fit_matrix(np.array([[1, 0.5, 0], [0, 1, 0]], float), 100, 40)
+    assert size == (120, 40) and M[0, 2] == 0                              # 100 + 0.5·40 wide
+    M, size = affine.fit_matrix(np.array([[1, -0.5, 0], [0, 1, 0]], float), 100, 40)
+    assert size == (120, 40) and M[0, 2] == 20                             # negative shear shifted right
+
+
+def test_translate_moves_pixels_and_keeps_size():
+    img = np.zeros((20, 30), np.uint8)
+    img[5, 7] = 255
+    out = affine.translate(img, dx=3, dy=4, interpolation="Nearest")
+    assert out.shape == img.shape and out[9, 10] == 255 and out[5, 7] == 0
+
+
+def test_scale_output_size_and_white_border():
+    img = np.zeros((20, 30, 3), np.uint8)
+    assert affine.scale(img, 2.0, 0.5, uniform=False).shape[:2] == (10, 60)
+    assert affine.scale(img, 2.0, 0.5, uniform=True).shape[:2] == (40, 60)
+    sheared = affine.shear(img, "X", 0.5, 0.0, border="White")
+    assert sheared.shape[:2] == (20, 40) and tuple(sheared[0, -1]) == (255, 255, 255)
+
+
+def test_huge_scale_is_refused():
+    with pytest.raises(ValueError, match="reduce the scale"):
+        affine.scale(np.zeros((4000, 4000), np.uint8), 5.0, 5.0)
+
+
+# ----- D · filters -----------------------------------------------------------------
+def test_mean_of_constant_is_constant():
+    img = np.full((20, 20), 77, np.uint8)
+    for out in (filters.mean_filter(img, 5), filters.gaussian_filter(img, 7, 2.0), filters.median_filter(img, 5)):
+        assert np.all(out == 77)
+
+
+def test_median_removes_isolated_speck_but_mean_does_not():
+    img = np.full((21, 21), 100, np.uint8)
+    img[10, 10] = 255
+    assert filters.median_filter(img, 3)[10, 10] == 100
+    assert filters.mean_filter(img, 3)[10, 10] > 100
+
+
+def test_laplacian_is_zero_on_flat_and_kernel_matches_slide():
+    import cv2
+    flat = np.full((15, 15), 90, np.uint8)
+    assert np.all(filters.laplacian(flat, smooth=False) == 0)
+    dot = np.zeros((5, 5), np.float64)
+    dot[2, 2] = 1
+    lap = cv2.Laplacian(dot, cv2.CV_64F, ksize=1)
+    assert lap[1:4, 1:4].tolist() == [[0, 1, 0], [1, -4, 1], [0, 1, 0]]
+
+
+def test_sobel_x_sees_vertical_edges_only():
+    img = np.zeros((20, 20), np.uint8)
+    img[:, 10:] = 200
+    gx = filters.sobel(img, mode=filters.SOBEL_MODES[0], smooth=False)
+    gy = filters.sobel(img, mode=filters.SOBEL_MODES[1], smooth=False)
+    assert gx[10, 9:11].max() > 0 and gy.max() == 0
+    assert filters.sobel(img, mode=filters.SOBEL_MODES[3]).ndim == 3        # direction is shown in color
+
+
+# ----- E · histogram ---------------------------------------------------------------
+def test_histogram_percentages_and_stats():
+    img = np.full((10, 10), 42, np.uint8)
+    (name, h), = histogram.histogram(img)
+    assert name == "gray" and h[42] == pytest.approx(100.0) and h.sum() == pytest.approx(100.0)
+    s = histogram.stats(img)
+    assert s["mean"] == 42 and s["std"] == 0 and s["entropy"] == 0
+    two = np.array([[0, 255]], np.uint8)
+    assert histogram.stats(two)["entropy"] == pytest.approx(1.0)
+
+
+def test_manual_equalization_matches_opencv_closely():
+    import cv2
+    from core.samples import load_sample
+    gray = cv2.cvtColor(load_sample("low_contrast"), cv2.COLOR_BGR2GRAY)
+    manual = histogram.equalize_hist_manual(gray).astype(int)
+    opencv = cv2.equalizeHist(gray).astype(int)
+    assert np.abs(manual - opencv).mean() < 3
+    lut_in, lut_out = np.unique(gray), np.unique(manual)
+    assert len(lut_out) <= len(lut_in)                                     # a mapping never invents levels
+
+
+def test_manual_equalization_spreads_a_narrow_histogram():
+    img = np.linspace(100, 140, 64 * 64).reshape(64, 64).astype(np.uint8)
+    out = histogram.equalize_hist_manual(img)
+    assert out.max() == 255 and out.min() < 20
+
+
+def test_color_equalization_changes_only_brightness():
+    import cv2
+    from core.samples import load_sample
+    img = load_sample("low_contrast")
+    out = histogram.equalize(img)
+    a = cv2.cvtColor(img, cv2.COLOR_BGR2YCrCb).astype(int)
+    b = cv2.cvtColor(out, cv2.COLOR_BGR2YCrCb).astype(int)
+    assert np.abs(a[..., 1:] - b[..., 1:]).mean() < 2 < np.abs(a[..., 0] - b[..., 0]).mean()
+
+
+# ----- F · threshold & morphology --------------------------------------------------
+def _bimodal() -> np.ndarray:
+    rng = np.random.default_rng(0)
+    img = np.where(rng.random((80, 80)) < 0.5, 60, 190) + rng.normal(0, 8, (80, 80))
+    return np.clip(img, 0, 255).astype(np.uint8)
+
+
+def test_otsu_and_iterative_thresholds_fall_between_the_modes():
+    img = _bimodal()
+    t_iter, n, binary = morphology.iterative_global_threshold(img)
+    _, info = morphology._threshold(img, "Otsu", 128, False)
+    assert 60 < t_iter < 190 and 60 < info["T"] < 190 and 1 <= n < 100
+    assert set(np.unique(binary)) == {0, 255}
+
+
+def test_iterative_threshold_known_value():
+    img = np.array([[50] * 4 + [200] * 4], np.uint8)
+    T, n, binary = morphology.iterative_global_threshold(img)
+    assert T == 125 and n == 1 and binary.tolist() == [[0] * 4 + [255] * 4]
+
+
+def test_threshold_invert_and_manual():
+    img = np.array([[10, 200]], np.uint8)
+    assert morphology.threshold(img, "Manual (fixed T)", 100).tolist() == [[0, 255]]
+    assert morphology.threshold(img, "Manual (fixed T)", 100, invert=True).tolist() == [[255, 0]]
+
+
+def test_opening_and_closing_are_idempotent():
+    from core.samples import load_sample
+    img = load_sample("holes")
+    se = dict(shape="Ellipse (disk)", size=7)
+    open_op, close_op = R.get("morph.open").fn, R.get("morph.close").fn
+    once = open_op(img, **se)
+    assert np.array_equal(open_op(once, **se), once)
+    once = close_op(img, **se)
+    assert np.array_equal(close_op(once, **se), once)
+
+
+def test_erode_shrinks_dilate_grows_close_fills_hole():
+    img = np.zeros((30, 30), np.uint8)
+    img[5:25, 5:25] = 255
+    img[14:16, 14:16] = 0                                                  # 2×2 hole
+    area = np.count_nonzero(img)
+    assert np.count_nonzero(R.get("morph.erode").fn(img, "Rect", 3)) < area
+    assert np.count_nonzero(R.get("morph.dilate").fn(img, "Rect", 3)) > area
+    assert R.get("morph.close").fn(img, "Rect", 5)[14, 14] == 255
+
+
+def test_structuring_elements():
+    assert morphology.structuring_element("Line (horizontal)", 5).shape == (1, 5)
+    assert morphology.structuring_element("Line (vertical)", 5).shape == (5, 1)
+    cross = morphology.structuring_element("Cross", 3)
+    assert cross.tolist() == [[0, 1, 0], [1, 1, 1], [0, 1, 0]]

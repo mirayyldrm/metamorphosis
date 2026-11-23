@@ -31,30 +31,63 @@ def float_slider_mapping(p: Param) -> tuple[Callable[[float], int], Callable[[in
 
 
 class ParamForm(QWidget):
-    """Controls generated from an operation's Params. Emits `changed` with all current values."""
+    """Controls generated from an operation's Params. Emits `changed` with all current values.
+
+    Sliders get a label row above them; choices sit on one row with their
+    label; booleans are a single check box. Params with `active_when` are
+    disabled unless their condition holds, and `bound` params take their
+    range from the image size.
+    """
 
     changed = Signal(dict)
 
-    def __init__(self, op: Operation, parent: QWidget | None = None) -> None:
+    def __init__(self, op: Operation, image_size: tuple[int, int] | None = None,
+                 parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.op = op
         self._get: dict[str, Callable[[], Any]] = {}
         self._set: dict[str, Callable[[Any], None]] = {}
+        self._widgets: dict[str, list[QWidget]] = {}
+        self._ranges: dict[str, Callable[[int, int], None]] = {}
         self.sliders: dict[str, QSlider] = {}
-        grid = QGridLayout(self)
-        grid.setContentsMargins(0, 0, 0, 0)
-        grid.setHorizontalSpacing(10)
-        grid.setVerticalSpacing(8)
-        for row, p in enumerate(op.params):
-            label = QLabel(p.label)
-            label.setToolTip(p.tooltip)
-            grid.addWidget(label, row * 2, 0, 1, 2)
-            self._build(p, grid, row * 2 + 1)
+        self._grid = QGridLayout(self)
+        self._grid.setContentsMargins(0, 0, 0, 0)
+        self._grid.setHorizontalSpacing(10)
+        self._grid.setVerticalSpacing(6)
+        self._row = 0
+        for p in op.params:
+            self._build(p)
+        if image_size:
+            self.set_image_size(*image_size)
+        self._update_active()
 
     def _emit(self) -> None:
+        self._update_active()
         self.changed.emit(self.values())
 
-    def _build(self, p: Param, grid: QGridLayout, row: int) -> None:
+    def _place(self, p: Param, widgets: tuple[QWidget, ...]) -> None:
+        for w in widgets:
+            w.setToolTip(p.tooltip)
+        label = QLabel(p.label)
+        label.setToolTip(p.tooltip)
+        if p.kind == "bool":
+            self._grid.addWidget(widgets[0], self._row, 0, 1, 2)
+            self._widgets[p.key] = list(widgets)
+            self._row += 1
+            return
+        if p.kind == "choice":
+            self._grid.addWidget(label, self._row, 0)
+            self._grid.addWidget(widgets[0], self._row, 1)
+            self._row += 1
+        else:  # slider + spin box under a label row
+            widgets[1].setFixedWidth(84)
+            self._grid.addWidget(label, self._row, 0, 1, 2)
+            self._grid.addWidget(widgets[0], self._row + 1, 0)
+            self._grid.addWidget(widgets[1], self._row + 1, 1)
+            self._row += 2
+        self._widgets[p.key] = [label, *widgets]
+
+    def _build(self, p: Param) -> None:
         if p.kind == "float":
             to_slider, from_slider, ticks = float_slider_mapping(p)
             slider = QSlider(Qt.Orientation.Horizontal)
@@ -69,23 +102,30 @@ class ParamForm(QWidget):
             self._get[p.key] = spin.value
             self._set[p.key] = spin.setValue
             self.sliders[p.key] = slider
-            widgets = (slider, spin)
+            widgets: tuple[QWidget, ...] = (slider, spin)
         elif p.kind in ("int", "odd_int"):
             odd = p.kind == "odd_int"
-            lo, hi = int(p.min if p.min is not None else 0), int(p.max if p.max is not None else 100)
+            lo = int(p.min if p.min is not None else 0)
+            hi = int(p.max if p.max is not None else 100)
             slider = QSlider(Qt.Orientation.Horizontal)
             spin = QSpinBox()
-            spin.setRange(lo, hi)
             spin.setSingleStep(2 if odd else int(p.step or 1))
             to_slider = (lambda v: (v - lo) // 2) if odd else (lambda v: v)
             from_slider = (lambda i: lo + 2 * i) if odd else (lambda i: i)
-            slider.setRange(to_slider(lo), to_slider(hi))
-            self.sliders[p.key] = slider
+
+            def set_range(a: int, b: int, spin=spin, slider=slider, to_slider=to_slider) -> None:
+                spin.setRange(a, b)
+                slider.setRange(to_slider(a), to_slider(b))
+
+            set_range(lo, hi)
+            if p.bound:
+                self._ranges[p.key] = set_range
             slider.valueChanged.connect(lambda i: spin.setValue(from_slider(i)))
             spin.valueChanged.connect(lambda v: (slider.blockSignals(True), slider.setValue(to_slider(v)),
                                                  slider.blockSignals(False), self._emit()))
             self._get[p.key] = lambda s=spin, q=p: q.coerce(s.value())
             self._set[p.key] = spin.setValue
+            self.sliders[p.key] = slider
             widgets = (slider, spin)
         elif p.kind == "bool":
             box = QCheckBox(p.label)
@@ -102,15 +142,23 @@ class ParamForm(QWidget):
             widgets = (combo,)
         else:
             raise NotImplementedError(f"No control for parameter kind '{p.kind}' yet")
-        for w in widgets:
-            w.setToolTip(p.tooltip)
-        if len(widgets) == 2:
-            widgets[1].setFixedWidth(84)
-            grid.addWidget(widgets[0], row, 0)
-            grid.addWidget(widgets[1], row, 1)
-        else:
-            grid.addWidget(widgets[0], row, 0, 1, 2)
+        self._place(p, widgets)
         self._set[p.key](p.default)
+
+    def set_image_size(self, w: int, h: int) -> None:
+        """Image-dependent ranges, e.g. translation dx ∈ [−W, W]."""
+        for p in self.op.params:
+            if p.key in self._ranges:
+                extent = w if p.bound == "width" else h
+                self._ranges[p.key](-extent, extent)
+
+    def _update_active(self) -> None:
+        values = self.values()
+        for p in self.op.params:
+            if p.active_when is not None and p.key in self._widgets:  # skip params still being built
+                key, allowed = p.active_when
+                for w in self._widgets[p.key]:
+                    w.setEnabled(values.get(key) in allowed)
 
     def values(self) -> dict[str, Any]:
         return {k: get() for k, get in self._get.items()}

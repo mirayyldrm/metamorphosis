@@ -13,6 +13,11 @@ def ensure_gray(img: np.ndarray) -> tuple[np.ndarray, bool]:
     return cv2.cvtColor(img, cv2.COLOR_BGR2GRAY), True
 
 
+def is_binary(img: np.ndarray) -> bool:
+    """True if the image only contains the values 0 and 255."""
+    return bool(np.isin(img, (0, 255)).all())
+
+
 def to_uint8(arr: np.ndarray) -> np.ndarray:
     """Clip to [0, 255] and convert to uint8, keeping uint8 input untouched.
 

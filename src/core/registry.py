@@ -13,7 +13,7 @@ from typing import Any, Callable, Literal
 
 import numpy as np
 
-from core.utils import ensure_gray, to_uint8
+from core.utils import ensure_gray, is_binary, to_uint8
 
 ParamKind = Literal["int", "odd_int", "float", "bool", "choice", "point", "matrix", "image"]
 WidgetKind = Literal["auto", "slider", "spin", "combo", "check"]
@@ -35,6 +35,10 @@ class Param:
     widget: WidgetKind = "auto"
     tooltip: str = ""
     scale: Literal["linear", "log"] = "linear"  # slider mapping for float params
+    # Enabled only while another parameter has one of these values, e.g. ("mode", ("Manual",)).
+    active_when: tuple[str, tuple[Any, ...]] | None = None
+    # Range follows the image: "width" -> [-W, W], "height" -> [-H, H] (min/max are the hard limits).
+    bound: Literal["width", "height"] | None = None
 
     def coerce(self, value: Any) -> Any:
         """Return `value` converted to this parameter's type and clamped to its range."""
@@ -117,9 +121,12 @@ class Operation:
     heavy: bool = False
     curve: Callable[[np.ndarray, dict], tuple[np.ndarray, np.ndarray]] | None = None
     kernel: Callable[[dict], np.ndarray] | None = None
+    # (params merged with the last run's info) -> equivalent Python/OpenCV snippet that assigns `result`
     code: Callable[[dict], str] | None = None
+    # (input image, params) -> values shown after a run: Otsu T, the affine matrix, used points, ...
     info: Callable[[np.ndarray, dict], dict] | None = None
     tooltip: str = ""
+    hist_compare: bool = False  # selecting it switches the histogram to Original + Result with CDF
 
     def defaults(self) -> dict[str, Any]:
         return {p.key: p.default for p in self.params}
@@ -161,6 +168,8 @@ def register(op: Operation) -> Operation:
     for p in op.params:
         if p.scale == "log" and not (p.min is not None and p.min > 0 and p.max is not None and p.max > p.min):
             raise ValueError(f"{op.id}.{p.key}: a log slider needs 0 < min < max")
+        if p.active_when is not None and p.active_when[0] not in keys:
+            raise ValueError(f"{op.id}.{p.key}: active_when refers to unknown parameter {p.active_when[0]}")
     op.coerce(None)  # defaults must be valid
     _REGISTRY[op.id] = op
     return op
@@ -200,6 +209,8 @@ def run(op: Operation, img: np.ndarray, params: dict[str, Any] | None = None) ->
         src, converted = ensure_gray(img)
         if converted:
             notes.append("auto-converted to grayscale")
+        if op.input_kind == "binary" and not is_binary(src):
+            notes.append("tip: threshold first for binary morphology (on gray images it acts as min/max)")
     t0 = time.perf_counter()
     out = op.fn(src, **clean)
     ms = (time.perf_counter() - t0) * 1000.0

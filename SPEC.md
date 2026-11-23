@@ -19,12 +19,10 @@ This file is the single source of truth. Read all of it before writing any code.
    - what was built, and in which files and functions;
    - the image-processing idea behind it, in 2–3 sentences;
    - 1–2 questions the instructor could ask about it in a demo.
-3. **Ownership tasks (§9).** For each of those functions:
-   - First write the signature, a docstring with the slide formula, and failing tests.
-   - Explain the algorithm in Turkish.
-   - Offer Miray the chance to write the body herself (~15–20 min each).
-   - Review her code with hints, not full solutions.
-   - If she says "sen yaz", write it yourself.
+3. **Key algorithms explained line by line (§9).** *(Changed by Miray, 23 Nov: the ownership tasks are cancelled.)* Claude writes every function, including the §9 ones. Don't offer Miray code to write, now or in later phases. Instead, for each §9 function:
+   - write it with type hints and a docstring that gives the slide formula;
+   - cover it with known-value tests;
+   - explain it **line by line in Turkish** in `docs/STUDY_NOTES_TR.md`: what each line does, why, and how it maps to the slide formula.
 4. **Study notes.** Keep `docs/STUDY_NOTES_TR.md` (in Turkish) up to date. It covers:
    - the architecture;
    - every operation: formula, parameters, visible effect, and file/function;
@@ -688,18 +686,20 @@ It validates the structure and refuses to run if the exe or `README.pdf` is miss
 
 ---
 
-## 9. Ownership tasks (offer them to Miray, see §0)
+## 9. Key algorithms to explain line by line (see §0)
 
-1. `contrast_stretch(img, r1, s1, r2, s2)`: the slide's piecewise function.
-2. `iterative_global_threshold(gray, eps=0.5)`: the Ch.5 algorithm. Returns `(T, iterations, binary)`.
-3. `equalize_hist_manual(gray)`: the CDF mapping.
-4. `fill_holes(binary)`: pad, flood-fill from the border, invert, OR, unpad.
-5. `morph_skeleton(binary, se)`: Lantuéjoul's skeleton.
+These are the course's core hand-written algorithms. Claude implements them. Each gets a line-by-line Turkish walkthrough in `docs/STUDY_NOTES_TR.md` in the phase where it's built, so Miray can explain them in a demo.
+
+1. `contrast_stretch(img, r1, s1, r2, s2)`: the slide's piecewise function (Phase 1).
+2. `iterative_global_threshold(gray, eps=0.5)`: the Ch.5 algorithm. Returns `(T, iterations, binary)` (Phase 1).
+3. `equalize_hist_manual(gray)`: the CDF mapping (Phase 1).
+4. `fill_holes(binary)`: pad, flood-fill from the border, invert, OR, unpad (Phase 3).
+5. `morph_skeleton(binary, se)`: Lantuéjoul's skeleton (Phase 3).
 
 For each one:
-1. Write the stub, a docstring with the formula, and the tests first.
-2. Explain the algorithm in Turkish.
-3. When reviewing, give hints, not answers.
+1. Docstring with the slide formula; type hints.
+2. Known-value tests (§12).
+3. Line-by-line explanation in Turkish: each line, its purpose, and the formula term it computes; plus 1–2 likely demo questions.
 
 ---
 
@@ -710,10 +710,10 @@ The deadline is **Sun 29 Nov 23:59**. Aim to submit on Saturday night.
 | Phase | Target | Content | Checkpoint (Miray) |
 |---|---|---|---|
 | 0 · Setup | Mon 23 | venv, git, CLAUDE.md, registry, I/O, two panels, theme, sample images, macOS PyInstaller smoke build, build scripts, CI workflow | App name, theme, layout (from screenshots) |
-| 1 · Required | Tue 24 – Wed 25 | A–F exactly as in §6, histogram dock, undo/redo/history, basic Theory dock, tests | Review; ownership tasks 1–3 |
+| 1 · Required | Tue 24 – Wed 25 | A–F exactly as in §6, histogram dock, undo/redo/history, basic Theory dock, tests | Review; line-by-line notes for §9 · 1–3 |
 | 2 · Tier 1 | Wed 25 – Thu 26 | §7 Tier 1 | Pick the Tier 2 items |
 | ★ Windows test | Thu 26 | build kit → friend's PC → `build_windows.bat` → selftest + manual check | Report any problems |
-| 3 · Tier 2 | Thu 26 – Fri 27 | chosen labs; ownership tasks 4–5 | Review |
+| 3 · Tier 2 | Thu 26 – Fri 27 | chosen labs; line-by-line notes for §9 · 4–5 | Review |
 | 4 · Polish & docs | Sat 28 | UI polish, chosen Tier 3 items, README.pdf, UI map, STUDY_NOTES_TR, submission zip | Final Windows build + test |
 | Buffer | Sun 29 | fixes only; submit early | — |
 

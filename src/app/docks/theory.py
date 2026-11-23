@@ -7,6 +7,7 @@ import io
 from typing import Any
 
 import matplotlib
+import numpy as np
 from matplotlib.font_manager import FontProperties
 from matplotlib.figure import Figure
 from matplotlib.mathtext import MathTextParser
@@ -22,14 +23,19 @@ from core.registry import Operation
 matplotlib.rcParams["mathtext.fontset"] = "cm"  # textbook (Computer Modern) look, like the slides
 
 
-def render_formula(tex: str, color: str, px: int = 30, dpr: float = 2.0) -> QPixmap:
+def render_formula(tex: str, color: str, px: int = 30, dpr: float = 2.0, max_width: int = 560) -> QPixmap:
     """Render a mathtext formula to a transparent, HiDPI-ready pixmap.
 
     Same layout steps as matplotlib's math_to_image, but saved with a transparent
     background so the formula sits on the dock's own color in both themes.
+    Long formulas are rendered smaller so they fit in `max_width` logical pixels.
     """
+    parser = MathTextParser("path")
+    width = parser.parse(tex, dpi=72, prop=FontProperties(size=px))[0]
+    if width > max_width:
+        px = max(14, int(px * max_width / width))
     prop = FontProperties(size=px)
-    width, height, depth, _, _ = MathTextParser("path").parse(tex, dpi=72, prop=prop)
+    width, height, depth, _, _ = parser.parse(tex, dpi=72, prop=prop)
     fig = Figure(figsize=(width / 72.0, height / 72.0))
     fig.text(0, depth / height, tex, fontproperties=prop, color=color)
     buf = io.BytesIO()
@@ -47,6 +53,8 @@ class TheoryPanel(QWidget):
         self._colors = colors
         self._op: Operation | None = None
         self._params: dict[str, Any] = {}
+        self._info: dict[str, Any] = {}
+        self._formula_width = 0
 
         self.stripe = QFrame()
         self.stripe.setFixedWidth(4)
@@ -73,6 +81,11 @@ class TheoryPanel(QWidget):
         self.params = QLabel("")
         self.params.setObjectName("Muted")
         self.params.setWordWrap(True)
+        self.info_caption = QLabel("LAST RUN")
+        self.info_caption.setObjectName("SectionLabel")
+        self.info = QLabel("")
+        self.info.setFont(QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont))
+        self.info.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
 
         self.code_toggle = QPushButton("Show code")
         self.code_toggle.setCheckable(True)
@@ -83,7 +96,7 @@ class TheoryPanel(QWidget):
         self.code = QPlainTextEdit()
         self.code.setReadOnly(True)
         self.code.setFont(QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont))
-        self.code.setFixedHeight(84)
+        self.code.setFixedHeight(150)
         code_row = QHBoxLayout()
         code_row.addWidget(self.code_toggle)
         code_row.addWidget(self.copy_btn)
@@ -97,6 +110,8 @@ class TheoryPanel(QWidget):
         lay.addWidget(self.formula)
         lay.addWidget(self.summary)
         lay.addWidget(self.params)
+        lay.addWidget(self.info_caption)
+        lay.addWidget(self.info)
         lay.addLayout(code_row)
         lay.addWidget(self.code)
         lay.addStretch(1)
@@ -111,11 +126,15 @@ class TheoryPanel(QWidget):
     def show_op(self, op: Operation, params: dict[str, Any] | None = None) -> None:
         self._op = op
         self._params = op.coerce(params)
+        self._info = {}
         self._refresh()
 
-    def update_params(self, params: dict[str, Any]) -> None:
+    def update_run(self, params: dict[str, Any], info: dict[str, Any]) -> None:
+        """Parameters and info of the latest preview/apply (matrix, T, used points, ...)."""
         if self._op is not None:
             self._params = self._op.coerce(params)
+            self._info = info
+            self._refresh_info()
             self._refresh_code()
 
     def set_colors(self, colors: ThemeColors) -> None:
@@ -127,6 +146,9 @@ class TheoryPanel(QWidget):
         has = op is not None
         for w in (self.formula, self.params, self.code_toggle, self.stripe, self.chapter, self.section):
             w.setVisible(has)
+        if not has:
+            self.info.setVisible(False)
+            self.info_caption.setVisible(False)
         self.copy_btn.setVisible(has and self.code_toggle.isChecked())
         self.code.setVisible(has and self.code_toggle.isChecked())
         if not has:
@@ -136,7 +158,7 @@ class TheoryPanel(QWidget):
         self.section.setText(sec.title.upper())
         self.chapter.setText(op.chapter)
         self.title.setText(op.name)
-        self.formula.setPixmap(render_formula(op.formula, self._colors.text))
+        self._render_formula()
         self.summary.setText(op.summary)
         if op.params:
             items = "".join(f"<li><b>{html.escape(p.label)}</b> — {html.escape(p.tooltip)}</li>"
@@ -144,11 +166,29 @@ class TheoryPanel(QWidget):
             self.params.setText(f"<ul style='margin-left:-24px'>{items}</ul>")
         else:
             self.params.setText("No parameters: the operation is applied directly.")
+        self._refresh_info()
         self._refresh_code()
 
+    def _render_formula(self) -> None:
+        if self._op is not None:
+            width = max(280, self.width() - 48)
+            self._formula_width = width
+            self.formula.setPixmap(render_formula(self._op.formula, self._colors.text, max_width=width))
+
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        if abs(max(280, self.width() - 48) - self._formula_width) > 24:  # avoid re-rendering on every pixel
+            self._render_formula()
+
+    def _refresh_info(self) -> None:
+        text = format_info(self._info)
+        self.info.setText(text)
+        self.info.setVisible(bool(text))
+        self.info_caption.setVisible(bool(text))
+
     def _refresh_code(self) -> None:
-        if self._op is not None and self._op.code is not None:
-            self.code.setPlainText(self._op.code(self._params))
+        if self._op is not None:
+            self.code.setPlainText(snippet(self._op, self._params, self._info))
 
     def _toggle_code(self, on: bool) -> None:
         self.code_toggle.setText("Hide code" if on else "Show code")
@@ -156,6 +196,33 @@ class TheoryPanel(QWidget):
 
     def _copy_code(self) -> None:
         QGuiApplication.clipboard().setText(self.code.toPlainText())
+
+
+def format_info(info: dict[str, Any]) -> str:
+    """Values from the last run as monospace text; matrices are printed row by row."""
+    lines: list[str] = []
+    for key, value in info.items():
+        if key.startswith("_"):
+            continue
+        if isinstance(value, np.ndarray) and value.ndim == 2:
+            lines.append(f"{key}:")
+            lines += ["  [ " + "  ".join(f"{v:9.3f}" for v in row) + " ]" for row in value]
+        elif isinstance(value, float):
+            lines.append(f"{key}: {value:.2f}")
+        else:
+            lines.append(f"{key}: {value}")
+    return "\n".join(lines)
+
+
+GRAY_NOTE = "# img is a grayscale image (color input is converted with cv2.cvtColor(img, cv2.COLOR_BGR2GRAY))\n"
+
+
+def snippet(op: Operation, params: dict[str, Any], info: dict[str, Any] | None = None) -> str:
+    """The op's equivalent code for these params and the last run's info."""
+    if op.code is None:
+        return ""
+    prefix = GRAY_NOTE if op.input_kind != "any" else ""
+    return prefix + op.code({**params, **(info or {})})
 
 
 def placeholder(text: str) -> QWidget:

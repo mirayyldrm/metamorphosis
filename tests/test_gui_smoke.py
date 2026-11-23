@@ -132,3 +132,52 @@ def test_about_dialog_shows_versions(window):
     box = window.about_box()
     assert "Miray Yıldırım" in box.text() and cv2.__version__ in box.text()
     assert not box.iconPixmap().isNull()
+
+
+def test_undo_redo_history_through_the_window(window):
+    window.load_sample("low_contrast")
+    neg = R.get("intensity.negative")
+    window.apply_instant(neg)
+    window.apply_instant(R.get("basics.flip_h"))
+    assert window.history.list.count() == 3 and window.act_undo.isEnabled()
+    window.undo()
+    assert window.act_redo.isEnabled() and window.state.index == 1
+    window.jump_to(0)
+    assert np.array_equal(window.result_panel.view._size and window.state.current, window.state.original)
+    window.redo()
+    assert np.array_equal(window.state.current, 255 - window.state.original)
+
+
+def test_histogram_follows_the_active_panel_and_threshold(window, qapp):
+    window.load_sample("low_contrast")
+    window._set_active(window.original_panel)
+    assert window.histogram._series()[0][0] == "Original"
+    window._set_active(window.result_panel)
+    assert window.histogram._series()[0][0] == "Result"
+    th = R.get("morph.threshold")
+    window.op_panel.select_op(th)
+    window.preview(th, th.defaults())
+    assert window.histogram._marker is not None and window.histogram._series()[0][0] == "Threshold input"
+    window.op_panel.select_op(R.get("histogram.equalize"))                 # compare view with CDF
+    assert window.histogram._overlay is None and window.histogram.cdf.isChecked()
+    assert [s[0] for s in window.histogram._series()] == ["Original", "Result"]
+
+
+def test_dependent_and_image_bound_params(window):
+    window.load_sample("low_contrast")                                     # 640×480
+    window.op_panel.select_op(R.get("affine.translate"))
+    form = window.op_panel._form
+    assert form.sliders["dx"].maximum() == 640 and form.sliders["dy"].minimum() == -480
+    window.op_panel.select_op(R.get("affine.shear"))
+    form = window.op_panel._form
+    assert not form.sliders["shy"].isEnabled() and form.sliders["shx"].isEnabled()
+    form.set_values({"mode": "Both"})
+    assert form.sliders["shy"].isEnabled()
+
+
+def test_theory_shows_the_affine_matrix(window):
+    window.load_sample("tiling")
+    rot = R.get("affine.rotate")
+    window.op_panel.select_op(rot)
+    window.preview(rot, rot.defaults())
+    assert "M (2×3)" in window.theory.info.text() and "Output size" in window.theory.info.text()

@@ -106,6 +106,50 @@ def samples_sheet() -> QImage:
     return compose(parts, theme.DARK.panel, theme.DARK.text, cols=4)
 
 
+def scene(win: MainWindow, sample: str, steps: list[tuple[str, dict]], tab: str = "Theory") -> None:
+    """Load a sample, apply all but the last step, then preview the last one with its params."""
+    win.load_sample(sample)
+    *applied, (last_id, last_params) = steps
+    for op_id, params in applied:
+        op = R.get(op_id)
+        if op.instant:
+            win.apply_instant(op)
+        else:
+            win.apply(op, {**op.defaults(), **params})
+    op = R.get(last_id)
+    win.op_panel.select_op(op)
+    if op.instant:
+        win.apply_instant(op)
+    else:
+        win.op_panel.set_params({**op.defaults(), **last_params})
+        win.preview(op, win.op_panel.params())
+    win.lesson_tabs.setCurrentIndex(0 if tab == "Theory" else 1)
+    settle(win)
+
+
+PHASE1 = [
+    ("p1_01_contrast_stretch.png", "dark", "low_contrast", [("intensity.stretch", {})], "Theory"),
+    ("p1_02_threshold_otsu.png", "dark", "text", [("morph.threshold", {"method": "Otsu"})], "Theory"),
+    ("p1_03_rotation_matrix.png", "dark", "tiling", [("affine.rotate", {"angle": 30.0})], "Theory"),
+    ("p1_04_equalization_cdf.png", "dark", "low_contrast", [("histogram.equalize", {})], "Theory"),
+    ("p1_05_sobel_direction.png", "dark", "discs",
+     [("filters.sobel", {"mode": "Direction (HSV colors)"})], "Theory"),
+    ("p1_06_history_morphology.png", "dark", "holes",
+     [("morph.open", {"shape": "Ellipse (disk)", "size": 5}), ("morph.close", {"shape": "Rect", "size": 9}),
+      ("morph.erode", {"shape": "Cross", "size": 5})], "History"),
+    ("p1_07_light_shear.png", "light", "tiling", [("affine.shear", {"mode": "Both", "shx": 0.3, "shy": -0.2})],
+     "Theory"),
+]
+
+
+def phase1(out: Path) -> None:
+    for name, theme_key, sample, steps, tab in PHASE1:
+        win = make_window(theme_key, (1440, 900))
+        scene(win, sample, steps, tab)
+        win.grab().save(str(out / name))
+        win.close()
+
+
 def main() -> int:
     out = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "tests" / "artifacts" / "screens"
     out.mkdir(parents=True, exist_ok=True)
@@ -148,6 +192,7 @@ def main() -> int:
             theme.DARK.panel, theme.DARK.text, cols=2).save(str(out / "09_about_splash.png"))
     about.close()
     win.close()
+    phase1(out)
     print(f"Screenshots written to {out}")
     return 0
 

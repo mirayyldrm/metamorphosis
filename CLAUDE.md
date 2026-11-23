@@ -5,7 +5,7 @@
 ## Working mode (SPEC §0)
 - Talk to Miray in **Turkish**. Everything in the repo (code, comments, UI text, README) is **English**.
 - Pair programmer and tutor, not ghostwriter: plan a phase → wait for "ok" → build → test → screenshots → commit → Turkish summary (what/where, the image-processing idea, 1–2 likely demo questions).
-- Offer the §9 ownership functions to Miray (stub + formula docstring + failing tests first; hints, not solutions).
+- Claude writes all code, including the §9 algorithms; never offer Miray code to write. Explain each §9 function line by line in Turkish in the study notes instead.
 - Keep `docs/STUDY_NOTES_TR.md` up to date after every phase.
 
 ## Commands

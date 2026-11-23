@@ -2,41 +2,81 @@
 
 Bu dosya her aşamadan sonra güncellenir. Amaç: demoda her özelliği kendi cümlelerinle anlatabilmen.
 
+**İçindekiler**
+1. Mimari
+2. İşlemler (A–F)
+3. Satır satır: üç temel algoritma
+4. Olası demo soruları
+
 ---
 
-## 1. Mimari (Phase 0)
+## 1. Mimari
 
 ```
 src/
-├── main.py          giriş noktası; --selftest ile pencere açmadan test
-├── selftest.py      donmuş exe'yi doğrulayan başsız test
-├── core/            Qt YOK — saf Python/numpy/OpenCV
-│   ├── registry.py  Param, Section, Operation + register() / run()
-│   ├── io.py        Türkçe karakterli yollarda güvenli okuma/yazma
-│   ├── state.py     original / current (Result) + reset
-│   ├── samples.py   kodla üretilen 7 örnek görüntü (sabit seed)
-│   └── utils.py     ensure_gray, to_uint8, describe, pixel_text
-├── ops/             saf işlemler: fn(img, **params) -> yeni görüntü
-│   ├── basics.py    A · Basics
-│   └── intensity.py C · Gamma (Phase 1'de negatif ve kontrast germe)
-└── app/             Qt arayüzü — registry'den otomatik üretilir
+├── main.py            giriş noktası; --selftest ile pencere açmadan test
+├── selftest.py        donmuş exe'yi doğrulayan başsız test
+├── core/              Qt YOK — saf Python/numpy/OpenCV
+│   ├── registry.py    Param, Section, Operation + register() / run()
+│   ├── state.py       Original + Result zaman çizelgesi (undo/redo/history)
+│   ├── io.py          Türkçe karakterli yollarda güvenli okuma/yazma
+│   ├── samples.py     kodla üretilen 7 örnek görüntü (sabit seed)
+│   └── utils.py       ensure_gray, is_binary, to_uint8, describe, pixel_text
+├── ops/               saf işlemler: fn(img, **params) -> yeni görüntü
+│   ├── basics.py      A · Basics
+│   ├── affine.py      B · Affine Transforms
+│   ├── intensity.py   C · Negative, Gamma, Contrast Stretching
+│   ├── filters.py     D · Mean, Gaussian, Median, Laplacian, Sobel
+│   ├── histogram.py   E · histogram, istatistik, Equalization
+│   └── morphology.py  F · Threshold, Erode, Dilate, Open, Close
+└── app/               Qt arayüzü — registry'den otomatik üretilir
+    ├── main_window.py pencere, menüler, araç çubuğu, dock'lar
+    ├── op_flow.py     önizle / uygula / undo / redo / history akışı
+    ├── op_panel.py    sol panel: ağaç + parametre formu
+    ├── param_form.py  Param'lardan slider, spin box, combo üretir
+    ├── image_view.py  zoom/pan görünümü + ViewSync (ortak ölçek)
+    └── docks/         histogram, history, theory
 ```
 
-**Registry fikri.** Her işlem tek bir yerde, bir `Operation` olarak tanımlanır. Bu tanımda adı, bölümü, formülü (mathtext), açıklaması, parametreleri (`Param`), saf fonksiyonu (`fn`) ve eşdeğer kod parçası bulunur. Arayüz geri kalan her şeyi buradan üretir: sol ağaçtaki satırı, parametre kontrollerini (slider, spin box), Theory panelindeki formül ve açıklamayı. Yeni işlem eklemek üç şey demek: saf fonksiyon, bir `register(...)` çağrısı ve bir test.
+**Registry fikri.** Her işlem tek bir yerde, bir `Operation` olarak tanımlanır. Tanımda şunlar bulunur: ad, bölüm, formül (mathtext), açıklama, parametreler (`Param`), saf fonksiyon (`fn`), eşdeğer kod (`code`) ve çalıştıktan sonra gösterilecek bilgiler (`info`: affine matrisi, Otsu'nun T'si…). Arayüz geri kalan her şeyi buradan üretir. Yeni işlem eklemek üç şey demek: saf fonksiyon, bir `register(...)` çağrısı ve bir test.
 
-**Neden `core/` Qt'siz?** Görüntü işleme mantığı arayüzden bağımsız olunca pytest ile hızlıca test edilir ve selftest pencere açmadan çalışır. Ayrıca kod okunurken "algoritma nerede?" sorusunun cevabı nettir.
+**Neden `core/` Qt'siz?** Görüntü işleme mantığı arayüzden bağımsız olunca pytest ile hızlıca test edilir ve selftest pencere açmadan çalışır. "Algoritma nerede?" sorusunun cevabı da nettir: `ops/`.
 
 **`registry.run()` ne yapar?**
 1. Parametreleri doğrular: aralığa sıkıştırır, çekirdek boyutunu tek sayıya çevirir.
 2. İşlem gri görüntü istiyorsa girişi griye çevirir ve bunu not eder.
-3. Fonksiyonu çalıştırır ve süresini ölçer.
-4. Sonucu her zaman `uint8` olarak döndürür.
+3. Morfolojide giriş ikili (yalnız 0/255) değilse "önce threshold uygula" ipucunu ekler.
+4. Fonksiyonu çalıştırır, süresini ölçer ve `info`'yu hesaplar.
+5. Sonucu her zaman `uint8` olarak döndürür.
 
 Girdi görüntüsü **asla değiştirilmez**.
 
-**Original / Result.** `original` yüklendikten sonra değişmez. İşlemler `current` (Result) üzerinde **zincirlenir**: grayscale → threshold → opening gibi akışlar bu sayede çalışır. Reset, Result'ı Original'ın kopyasına döndürür. Undo/redo Phase 1'de eklenecek.
+**Parametreler akıllı.**
+- `active_when`: bir parametre ancak başka bir parametre belirli bir değerdeyken etkin olur. Örnekler: Shear'de mod X iken `shy` soluk; Threshold'da yöntem Otsu iken T soluk.
+- `bound`: aralık görüntüye göre ayarlanır. Translate'te `dx ∈ [−W, W]`, `dy ∈ [−H, H]`.
+- `scale="log"`: γ ve Scale gibi çarpımsal parametrelerde 1 değeri slider'ın ortasına yakın durur.
 
-**Canlı önizleme.** Parametreli işlemlerde (ör. Gamma) slider oynadıkça sonuç ~100 ms gecikmeyle (debounce) **hep aynı taban görüntüden** yeniden hesaplanır. Böylece etkiler üst üste binmez. **Apply** sonucu kalıcı yapar, **Cancel** önceki Result'a döner.
+### Original, Result ve zaman çizelgesi (`core/state.py`)
+- `original` yüklendikten sonra değişmez. Tek istisna Edit → **Use Result as Original**: o zaman geçmiş de yeniden başlar.
+- Result bir **zaman çizelgesidir**: her adım (işlem sonrası görüntü + `HistoryEntry`) bir listede durur; bir işaretçi (`index`) o an hangi adımda olduğumuzu gösterir.
+  - **Undo** işaretçiyi bir geri, **Redo** bir ileri alır.
+  - **History**'de bir satıra tıklamak işaretçiyi o adıma taşır.
+  - Geri gidip yeni bir işlem uygulayınca işaretçiden sonraki adımlar (redo kısmı) silinir; editörlerin çoğu böyle çalışır.
+  - **Reset to Original** de bir adımdır, yani geri alınabilir.
+  - Görüntüler ~1 GB'ı aşarsa en eski adımlar silinir.
+- İşlemler Result üzerinde **zincirlenir**: Grayscale → Threshold → Open gibi akışlar bu sayede çalışır.
+
+**Canlı önizleme.** Parametreli işlemlerde slider oynadıkça sonuç ~100 ms gecikmeyle (debounce) **hep aynı taban görüntüden** (o anki Result) yeniden hesaplanır; etkiler üst üste binmez. **Apply** sonucu yeni bir adım olarak kaydeder, **Cancel** önizlemeyi atar.
+
+### Dock'lar
+- **Histogram:** aktif paneli izler; Original'a tıklarsan Original'ın, Result'a tıklarsan Result'ın histogramı görünür (PDF'teki "Show histogram of current panel").
+  - Y ekseni "% of pixels". Gri görüntüde tek eğri, renklide B/G/R eğrileri çizilir.
+  - CDF kutusu birikimli dağılımı sağ eksende (%) gösterir.
+  - Alt satırda min, max, ortalama, standart sapma ve entropi var. Entropi: $H = -\sum p \log_2 p$ (bit).
+  - **Eşitleme** seçilince Original + Result parlaklık histogramlarına ve CDF'ye geçer.
+  - **Threshold** önizlenirken, eşiklenen gri girdinin histogramını T çizgisiyle gösterir. Sonucun histogramı sadece 0 ve 255'te iki çubuktan ibaret olurdu.
+- **Theory:** bölüm, formül, açıklama, parametreler ve "LAST RUN" kutusu (affine matrisi M ve 3×3 hâli, Otsu/iteratif T ve iterasyon sayısı, kontrast germede kullanılan noktalar). **Show code** bu gerçek değerlerle üretilen OpenCV kodunu gösterir.
+- **History:** tüm adımlar; mevcut adım kalın, redo kısmı soluk.
 
 ### Görüntü = sayı matrisi (Ch.1)
 - Renkli görüntü numpy'da `H×W×3`, gri görüntü `H×W` dizisidir. Değerler `uint8`, yani 0–255 arasıdır.
@@ -49,22 +89,23 @@ Girdi görüntüsü **asla değiştirilmez**.
 - JPEG'lerde EXIF yönü uygulanır; telefon fotoğrafları yan yatmaz.
 - WebP'de kalite 100 = kayıpsız. OpenCV kayıpsız modu ancak 100'ün üstünde açtığı için kod 100'ü 101'e çeviriyor.
 
-### Paketleme (exe)
-- PyInstaller çapraz derleme yapamaz: Windows exe'si Windows'ta derlenir. Mac'te aynı spec ile bir "smoke build" yapıp selftest'i donmuş (frozen) programda çalıştırıyoruz; paketleme sorunları ilk günden görünüyor.
-- PyInstaller her açılışta matplotlib'e yeni bir geçici ayar klasörü veriyor, bu da font önbelleğini her seferinde baştan kurduruyordu (~10 sn). `main.py` önbelleği kalıcı bir kullanıcı klasörüne yönlendiriyor; ikinci açılıştan itibaren bu maliyet yok.
-
-### Karşılaştırma: aynı ölçek, senkron zoom (Phase 0 düzeltmesi)
+### Karşılaştırma: aynı ölçek, senkron zoom
 - Original ve Result panelleri her zaman eşit genişlikte (50/50). **Sync Zoom & Pan** varsayılan olarak açık.
-- Senkron açıkken "Fit" her panele ayrı ayrı sığdırmaz. **Tek bir ortak ölçek** kullanır: iki panelin sığdırma ölçeklerinden küçük olanı. Böylece aynı 640×480 görüntü iki panelde birebir aynı boyutta görünür. Bir panelde zoom ya da pan yapınca diğeri aynı piksel merkezine gider (`image_view.ViewSync`).
-- **Neden önemli?** Ölçekler farklıysa göz, büyük görünen görüntüyü "daha keskin" ya da "daha parlak" algılayabilir; karşılaştırma yanıltıcı olur. 90° döndürmede Result 480×640 olur. Ortak ölçek sayesinde pikseller yine aynı boyutta kalır.
+- Senkron açıkken "Fit" **tek bir ortak ölçek** kullanır: iki panelin sığdırma ölçeklerinden küçük olanı. Böylece aynı görüntü iki panelde birebir aynı boyutta görünür; bir panelde zoom ya da pan yapınca diğeri aynı piksel merkezine gider (`image_view.ViewSync`).
+- **Neden önemli?** Ölçekler farklıysa göz, büyük görünen görüntüyü "daha keskin" ya da "daha parlak" algılayabilir. Rotation ya da Scale sonrası Result büyüse bile pikseller iki panelde aynı boyutta kalır.
 
-### Logaritmik γ slider'ı
-- γ **çarpımsal** bir parametre: γ = 0.5 ile γ = 2 birbirinin tersi gibi etki eder (s = r^0.5 ile s = r^2). Doğrusal bir slider'da 0.1–1 aralığı (bütün aydınlatma tarafı) çubuğun ilk ~%18'ine sıkışıyordu.
-- Artık slider log₁₀ γ'yı eşit aralıklara bölüyor. γ = 1 çubuğun ~%59'unda, slider'ın tam ortası ise γ = √(0.1·5) ≈ 0.71 (geometrik ortalama). Yanındaki sayı kutusu aynı (0.01 adım).
+### Logaritmik slider (γ, Scale)
+- γ **çarpımsal** bir parametre: γ = 0.5 ile γ = 2 birbirinin tersi gibi etki eder. Doğrusal bir slider'da 0.1–1 aralığı (bütün aydınlatma tarafı) çubuğun ilk ~%18'ine sıkışıyordu.
+- Log slider log γ'yı eşit aralıklara böler: γ = 1 çubuğun ~%59'unda, slider'ın tam ortası γ = √(0.1·5) ≈ 0.71 (geometrik ortalama).
 
 ### "Show code" kuralı
-- Theory'deki kod örnekleri yalnızca OpenCV **4.x**'te de var olan çağrıları kullanıyor, çünkü slaytlar 4.x. Uygulamanın kendisi OpenCV 5.1 ile çalışıyor.
-- `tests/test_code_snippets.py` her örneği gerçekten çalıştırıyor ve sonucun uygulamanın sonucuyla **birebir** aynı olduğunu kontrol ediyor. Yani gösterilen kod, uygulamanın yaptığı şeyin ta kendisi.
+- Theory'deki kod örnekleri yalnızca OpenCV **4.x**'te de var olan çağrıları kullanır, çünkü slaytlar 4.x. Uygulamanın kendisi OpenCV 5.1 ile çalışıyor.
+- `tests/test_code_snippets.py` her işlemin **her modu** için örneği gerçekten çalıştırır ve sonucun uygulamanın sonucuyla **birebir** aynı olduğunu kontrol eder. Yani gösterilen kod, uygulamanın yaptığının ta kendisi.
+
+### Paketleme (exe)
+- PyInstaller çapraz derleme yapamaz: Windows exe'si Windows'ta derlenir. Mac'te aynı spec ile bir "smoke build" yapıp selftest'i donmuş programda çalıştırıyoruz.
+- GitHub'daki private repoya her push'ta Windows exe'si bulutta derlenip selftest'ten geçiriliyor.
+- PyInstaller her açılışta matplotlib'e yeni bir geçici klasör verip font önbelleğini baştan kurduruyordu (~10 sn). `main.py` önbelleği kalıcı bir kullanıcı klasörüne yönlendiriyor.
 
 ---
 
@@ -81,24 +122,267 @@ Girdi görüntüsü **asla değiştirilmez**.
 | Rotate 90° CW | $g(r,c) = f(H-1-c,\ r)$ | `rotate(ROTATE_90_CLOCKWISE)` | Genişlik ve yükseklik yer değiştirir |
 | Rotate 90° CCW | $g(r,c) = f(c,\ W-1-r)$ | `rotate(ROTATE_90_COUNTERCLOCKWISE)` | Aynı, ters yönde |
 | Rotate 180° | $g(r,c) = f(H-1-r,\ W-1-c)$ | `rotate(ROTATE_180)` | Flip both ile aynı |
+| Reset to Original | — | `original.copy()` | Geri alınabilir bir adım |
 
-**Ana fikir.** Flip ve 90° döndürmeler yalnızca piksellerin **yerini değiştirir** (indeks permütasyonu). Yeni değer hesaplanmadığı için interpolasyon gerekmez ve bilgi kaybolmaz: iki kez flip ya da dört kez 90° döndürme orijinali birebir geri verir (testlerde var). Keyfi açıyla döndürmede (B · Rotation) durum farklıdır: hedef pikseller kaynakta tam sayı olmayan konumlara düşer, interpolasyon gerekir.
+**Ana fikir.** Flip ve 90° döndürmeler yalnızca piksellerin **yerini değiştirir** (indeks permütasyonu). Yeni değer hesaplanmadığı için interpolasyon gerekmez ve bilgi kaybolmaz: iki kez flip ya da dört kez 90° döndürme orijinali birebir geri verir (testlerde var).
 
 **İsimlendirme notu.** "Flip horizontal" farklı kaynaklarda zıt anlamlarda kullanılıyor. Uygulama **slaytların** kuralını izliyor (Flip H = `flip(img, 0)`); butonda eksen ve ok gösteriliyor, README'de de belirtilecek.
 
-### C · Gamma Correction (Ch.3) — `src/ops/intensity.py`
-- **Formül:** $s = c\,r^{\gamma}$. r, [0, 1]'e normalize edilir, c = 1 alınır, sonuç ×255 ile geri ölçeklenir.
-- **Parametre:** γ, 0.10–5.00 aralığında bir slider (varsayılan 1.00).
-- **Etki:** γ < 1 koyu tonları açar (eğri köşegenin üstünde), γ > 1 koyulaştırır, γ = 1 hiçbir şeyi değiştirmez.
-- **Uygulama:** Bir **nokta işlemi** (point operation) olduğu için çıktı yalnızca pikselin kendi değerine bağlıdır. O yüzden 256 elemanlı bir tablo (LUT) bir kez hesaplanır, sonra `cv2.LUT` ile her piksele uygulanır. Görüntü boyutundan bağımsız olarak sadece 256 kez `pow` hesaplanır.
+### B · Affine Transforms (Ch.2) — `src/ops/affine.py`
+
+Hepsi bir 2×3 matris M kurar: $[x', y']^T = M \cdot [x, y, 1]^T$. Bu, 3×3 homojen matrisin son satırı (0, 0, 1) atılmış hâlidir. Theory'deki "LAST RUN" iki hâli de gösterir. Ortak parametreler:
+- **Interpolation:** Nearest / Bilinear / Bicubic. Yeni piksel kaynakta tam sayı olmayan bir konuma düştüğünde değerinin nasıl hesaplanacağı. Nearest blok blok, Bilinear yumuşak, Bicubic en keskin.
+- **Border:** Black / White / Replicate / Reflect. Kaynak görüntünün dışından gelen alan neyle dolacak.
+
+**`fit_matrix` (warp_fit) fikri.** Döndürme ya da shear görüntüyü kaydırıp büyütür; çıktı boyutu sabit kalırsa köşeler kesilir.
+1. Görüntünün 4 köşesini M ile dönüştür.
+2. Bu noktaların sınır kutusunun sol üst köşesi (x0, y0) kadar M'yi geri kaydır: `M[:, 2] -= (x0, y0)`.
+3. Çıktı boyutu = sınır kutusunun boyutu.
+
+| İşlem | Parametreler | Formül / M | Not |
+|---|---|---|---|
+| Rotation | θ ∈ [−180, 180], 0.5° adım; Expand canvas | `getRotationMatrix2D((w/2, h/2), θ, 1)`; α = cos θ, β = sin θ | Pozitif θ = saat yönünün **tersine**. Expand kapalıyken slayttaki gibi aynı tuval ve kesik köşeler. |
+| Scale | sx, sy ∈ [0.1, 5] (log slider); Uniform | $M = [[s_x, 0, 0], [0, s_y, 0]]$ | Çıktı (w·sx, h·sy). 100 MP üstü reddedilir. |
+| Translate | dx ∈ [−W, W], dy ∈ [−H, H] | $M = [[1, 0, d_x], [0, 1, d_y]]$ | Tuval aynı; içerik bir taraftan çıkar, diğer taraf kenar rengiyle dolar. |
+| Shear | X / Y / Both; shx, shy ∈ [−1, 1] | $M = [[1, sh_x, 0], [sh_y, 1, 0]]$ | Mod X'te shy = 0, mod Y'de shx = 0. `fit_matrix` negatif shear'i de kesmeden gösterir. |
+
+**Neden 3×3 homojen matris?** Öteleme (translation) 2×2 bir matrisle yazılamaz. Üçüncü koordinatı 1 yapınca öteleme de matris çarpımı olur ve dönüşümler çarpılarak birleştirilebilir (döndür-sonra-ötele = $M_2 M_1$).
+
+### C · Intensity Transformations (Ch.3) — `src/ops/intensity.py`
+
+Hepsi **nokta işlemi**: çıktı yalnızca pikselin kendi değerine bağlı, s = T(r). Bu yüzden 256 elemanlı bir tablo (LUT) bir kez hesaplanıp `cv2.LUT` ile bütün görüntüye uygulanır.
+
+| İşlem | Formül | Parametre | Etki |
+|---|---|---|---|
+| Negative | $s = L - 1 - r$ | — | Siyah ↔ beyaz; iki kez uygulamak orijinali verir. |
+| Gamma | $s = c\,r^{\gamma}$ (r ∈ [0,1], c = 1) | γ ∈ [0.1, 5], log slider | γ < 1 açar, γ > 1 koyulaştırır. |
+| Contrast Stretching | Üç parçalı doğru (§3.1) | Preset, r1, s1, r2, s2, renk modu | Dar bir aralıktaki değerleri geniş aralığa yayar. |
+
+**Contrast Stretching presetleri.**
+- **Auto (min–max):** (r_min, 0) ve (r_max, 255).
+- **Percentile 2–98 %:** uçlardaki %2'lik aykırı değerleri yok sayar.
+- **Threshold at mean:** r1 = r2 = ortalama, s1 = 0, s2 = 255. Slayttaki özel durum: sonuç ikili (siyah-beyaz) olur.
+- **Manual:** slider'lar.
+
+**Renkli görüntüde iki seçenek var.**
+- **Luminance (Lab L):** sadece parlaklık kanalı gerilir, renk tonu (hue) korunur.
+- **Per channel:** B, G, R ayrı ayrı gerilir; renkler kayabilir.
+
+### D · Spatial Filters (Ch.3) — `src/ops/filters.py`
+
+Doğrusal filtreler bir çekirdeği (kernel) görüntü üzerinde kaydırır ve her pikseli komşularının ağırlıklı toplamıyla değiştirir. k tek sayıdır, çünkü çekirdeğin bir merkezi olmalı.
+
+| İşlem | Formül | Parametreler | Etki |
+|---|---|---|---|
+| Mean / Box | $g = \frac{1}{k^2}\sum f$ | k ∈ 1–31 (tek), varsayılan 5 | Gürültüyü azaltır ama kenarları da bulanıklaştırır. |
+| Gaussian | $G(x,y) = \frac{1}{2\pi\sigma^2}e^{-\frac{x^2+y^2}{2\sigma^2}}$ | k, σ ∈ [0, 10] (0 = k'den türet) | Yakın komşular daha ağır; box'tan daha yumuşak bulanıklık. |
+| Median | $g = \mathrm{median}\{f(s,t)\}$ | k ∈ 3–31 (tek) | **Doğrusal değil** (sıralama istatistiği). Tuz-biber noktaları ortanca değere hiç ulaşamaz, bu yüzden yok olur; kenarlar keskin kalır. |
+| Laplacian | $\nabla^2 f = f_{xx} + f_{yy}$, $g = f - c\nabla^2 f$ | 5×5 Gaussian ön-yumuşatma, ksize ∈ {1,3,5,7}, çıktı modu, c | İkinci türev: düz bölgede 0, kenarın iki yanında güçlü. ksize = 1, slayttaki 4-komşu çekirdeği [[0,1,0],[1,−4,1],[0,1,0]]. |
+| Sobel (X / Y) | $G_x = \partial f/\partial x$, $G_y = \partial f/\partial y$, $\lvert\nabla f\rvert = \sqrt{G_x^2+G_y^2}$ | çıktı (X, Y, Magnitude, Direction), ön-yumuşatma, ksize | X dikey kenarları, Y yatay kenarları bulur. Direction modunda kenar yönü renk tonuyla (HSV) gösterilir. |
+
+**Neden `CV_64F`?** Türevler negatif olabilir (koyudan açığa ve açıktan koyuya kenarlar). Sonuç doğrudan `uint8` olarak hesaplansaydı negatifler 0'a kesilir, kenarların yarısı kaybolurdu. Önce 64-bit float hesaplanıyor, sonra `convertScaleAbs` ile |G| gösteriliyor.
+
+**Neden ön-yumuşatma?** Türev gürültüyü büyütür. Önce 5×5 Gaussian uygulamak sahte kenarları azaltır.
+
+### E · Histogram Operations (Ch.3) — `src/ops/histogram.py`
+- **Histogramı göster:** Histogram sekmesi (yukarıda anlatıldı).
+- **Histogram Equalization:**
+  - Formül: $s_k = (L-1)\sum_{j=0}^{k} p_r(r_j)$, yani her seviye birikimli histograma (CDF) göre eşlenir.
+  - Yöntem: `cv2.equalizeHist` ya da elle yazılmış CDF eşlemesi (§3.3).
+  - Renkli görüntüde **yalnızca parlaklık** eşitlenir: YCrCb'nin Y'si ya da HSV'nin V'si. B, G, R ayrı ayrı eşitlenseydi renkler kayardı.
+  - **Etki:** histogram yayılır, CDF yaklaşık bir doğruya döner, kontrast artar.
+
+### F · Thresholding (Ch.5) & Morphology (Ch.4) — `src/ops/morphology.py`
+
+**Threshold (binary):** $g = 255$ eğer $f > T$, aksi hâlde 0. Gri giriş ister; renkli görüntü otomatik griye çevrilir.
+- **Manual:** sabit T (0–255, varsayılan 128).
+- **Iterative (Ch.5):** T = (μ1 + μ2)/2 tekrarı (§3.2). T ve iterasyon sayısı Theory'de görünür.
+- **Otsu:** iki sınıfı en iyi ayıran T'yi (sınıflar arası varyansı en büyük yapan) seçer.
+- **Invert:** nesne arka plandan koyuysa siyah-beyazı değiştirir (`THRESH_BINARY_INV` gibi).
+- T, histogramda dikey çizgi olarak görünür.
+- **Uneven light örneği:** tek bir global T, aydınlatması eşit olmayan bir sayfada başarısız olur. Bu, Mondrian Lab'deki adaptive thresholding'e iyi bir giriş.
+
+**Yapısal eleman (SE) B:**
+- Şekil: Rect, Ellipse (disk), Cross, Line (horizontal), Line (vertical).
+- Boyut 1–51 (tek), iterasyon 1–10.
+
+| İşlem | Formül | Etki |
+|---|---|---|
+| Erode | $A \ominus B = \{z \mid (B)_z \subseteq A\}$ | B nesnenin içine tamamen sığıyorsa piksel kalır: nesneler küçülür, ince kısımlar ve noktalar kaybolur. Gri görüntüde yerel minimum. |
+| Dilate | $A \oplus B = \{z \mid (\hat B)_z \cap A \neq \emptyset\}$ | B nesneye değiyorsa piksel beyaz olur: nesneler büyür, küçük boşluklar kapanır. Gri görüntüde yerel maksimum. |
+| Open | $A \circ B = (A \ominus B) \oplus B$ | Küçük parlak gürültüyü siler, ince köprüleri koparır; büyük nesnelerin boyutu korunur. |
+| Close | $A \bullet B = (A \oplus B) \ominus B$ | Küçük delikleri doldurur, dar boşlukları birleştirir. |
+
+**Idempotent:** Open ya da Close'u ikinci kez uygulamak hiçbir şeyi değiştirmez (testlerde var). Morfolojiye ikili olmayan bir görüntü gelirse durum çubuğu "önce threshold uygula" der.
 
 ---
 
-## 3. Olası demo soruları (kısa cevaplar)
+## 3. Satır satır: üç temel algoritma
 
+Bu üç fonksiyon kursun elle yazılan çekirdek algoritmaları. Her satırın ne yaptığını ve formülün hangi terimine karşılık geldiğini bil.
+
+### 3.1 `contrast_stretch` — `src/ops/intensity.py`
+
+**Slayttaki formül:**
+
+| Aralık | Çıktı |
+|---|---|
+| r < r1 | s = (s1 / r1) · r |
+| r1 ≤ r ≤ r2 | s = (s2 − s1)/(r2 − r1) · (r − r1) + s1 |
+| r > r2 | s = (255 − s2)/(255 − r2) · (r − r2) + s2 |
+
+Üç doğru parçası (0, 0) → (r1, s1) → (r2, s2) → (255, 255) noktalarını birleştirir.
+
+```python
+def stretch_value(r, r1, s1, r2, s2):                       # (1)
+    if r < r1:                                              # (2)
+        return s1 / r1 * r                                  # (3)
+    if r <= r2:                                             # (4)
+        if r2 == r1:                                        # (5)
+            return s1                                       # (6)
+        return (s2 - s1) / (r2 - r1) * (r - r1) + s1        # (7)
+    return (255 - s2) / (255 - r2) * (r - r2) + s2          # (8)
+
+def contrast_stretch(img, r1, s1, r2, s2):                  # (9)
+    if r1 > r2:                                             # (10)
+        r1, s1, r2, s2 = r2, s2, r1, s1                     # (11)
+    lut = np.array([stretch_value(r, r1, s1, r2, s2) for r in range(256)])   # (12)
+    lut = np.clip(np.round(lut), 0, 255).astype(np.uint8)  # (13)
+    return cv2.LUT(img, lut)                                # (14)
+```
+
+1. **(1)** `stretch_value` tek bir giriş seviyesi r için T(r)'yi döndürür. Formülü tek bir r üzerinde yazmak, slayttaki tabloyu birebir koda çevirmek demek.
+2. **(2)–(3)** **Birinci parça**, r < r1: (0, 0)'dan (r1, s1)'e giden doğru; eğim s1/r1. r1 = 0 ise bu koşul hiç doğru olmaz (r negatif olamaz), sıfıra bölme de olmaz.
+3. **(4)** **İkinci parça**, r1 ≤ r ≤ r2. Önceki `if` geçmediği için burada r ≥ r1 olduğu zaten biliniyor.
+4. **(5)–(6)** **Özel durum r1 = r2.** Orta parça dikey bir çizgiye döner ve eğim (s2 − s1)/0 tanımsız olur. Bu, slayttaki "Threshold at mean" durumu: r = r1 olan seviye s1'e (0) gider, büyükleri (8). satıra düşüp 255 olur. Sonuç ikili bir görüntü.
+5. **(7)** Orta parçanın doğru denklemi: eğim (s2 − s1)/(r2 − r1), (r1, s1) noktasından geçiyor. r = r1'de s1, r = r2'de s2 verir.
+6. **(8)** **Üçüncü parça**, r > r2: (r2, s2)'den (255, 255)'e. r2 = 255 ise bu satıra hiç gelinmez, sıfıra bölme olmaz.
+7. **(10)–(11)** Kullanıcı Manual modda noktaları ters sırayla verirse (r1 > r2) iki nokta yer değiştirir; böylece fonksiyon hep soldan sağa çizilir.
+8. **(12)** **LUT'u kur:** 0'dan 255'e her olası r için T(r) hesaplanır. 256 değer, görüntü boyutundan bağımsız.
+9. **(13)** Değerler yuvarlanır, [0, 255]'e sıkıştırılır ve `uint8` yapılır, çünkü görüntü piksellerinin türü bu.
+10. **(14)** `cv2.LUT` her pikseli tablodan geçirir: `çıktı[y, x] = lut[img[y, x]]`. Renkli görüntüde her kanala aynı tablo uygulanır. Uygulama Luminance modunda bunu sadece Lab'ın L kanalına yapar.
+
+**Sayısal örnek:** (r1, s1) = (70, 0), (r2, s2) = (160, 255).
+- r = 50 → birinci parça: 0/70 · 50 = **0**.
+- r = 100 → orta parça: 255/90 · (100 − 70) + 0 = **85**.
+- r = 160 → **255**.
+- r = 200 → üçüncü parça: 0/95 · 40 + 255 = **255**.
+
+[70, 160] aralığı [0, 255]'e yayılıyor; düşük kontrastlı örnekte tam olarak Auto preset'inin yaptığı şey.
+
+### 3.2 `iterative_global_threshold` — `src/ops/morphology.py`
+
+**Ch.5 algoritması:**
+1. T₀ = ortalama.
+2. Pikselleri ikiye ayır: G1 (f > T) ve G2 (f ≤ T).
+3. μ1 ve μ2'yi hesapla.
+4. T = (μ1 + μ2)/2.
+5. |ΔT| < 0.5 olana kadar tekrarla.
+
+```python
+def iterative_global_threshold(gray, eps=0.5, max_iter=100):   # (1)
+    T = float(gray.mean())                                     # (2)
+    iterations = 0                                             # (3)
+    while iterations < max_iter:                               # (4)
+        iterations += 1                                        # (5)
+        g1 = gray[gray > T]                                    # (6)
+        g2 = gray[gray <= T]                                   # (7)
+        mu1 = float(g1.mean()) if g1.size else T               # (8)
+        mu2 = float(g2.mean()) if g2.size else T               # (9)
+        T_new = (mu1 + mu2) / 2                                # (10)
+        converged = abs(T_new - T) < eps                       # (11)
+        T = T_new                                              # (12)
+        if converged:                                          # (13)
+            break                                              # (14)
+    binary = np.where(gray > T, 255, 0).astype(np.uint8)       # (15)
+    return T, iterations, binary                               # (16)
+```
+
+1. **(1)** `eps = 0.5` slayttaki durma ölçütü ΔT < 0.5. `max_iter` bir güvenlik sınırı: algoritma pratikte birkaç adımda yakınsar, ama döngünün asla sonsuza gitmeyeceğini garanti eder.
+2. **(2)** **T₀ = ortalama yoğunluk.** Slayttaki başlangıç tahmini. `float` ile numpy sayısı düz bir Python sayısına çevrilir.
+3. **(3)–(5)** Kaç tur döndüğünü sayarız; uygulama bu sayıyı Theory'de "Iterations" olarak gösterir.
+4. **(6)** **G1 = T'den büyük pikseller.** `gray > T` bir True/False maskesi; `gray[maske]` sadece o piksellerin değerlerini verir.
+5. **(7)** **G2 = T'ye eşit ya da küçük pikseller.** İki grup birlikte görüntünün tamamı.
+6. **(8)–(9)** **μ1 ve μ2:** iki grubun ortalamaları. Bir grup boşsa (ör. tekdüze görüntü) ortalaması tanımsız olur; o zaman T'yi kullanırız, böylece T değişmez ve döngü durur.
+7. **(10)** **Güncelleme kuralı:** yeni eşik, iki grup ortalamasının tam ortası.
+8. **(11)** **Durma ölçütü:** T ne kadar değişti? 0.5'ten az değiştiyse yeterince kararlı.
+9. **(12)–(14)** T'yi her durumda güncelleriz (son hesaplanan değer en iyisi), sonra yakınsadıysa döngüden çıkarız.
+10. **(15)** **İkili görüntü:** T'den büyükler 255 (beyaz), diğerleri 0 (siyah). `cv2.threshold(..., THRESH_BINARY)` ile aynı kural.
+11. **(16)** T (ondalıklı), tur sayısı ve ikili görüntü döner.
+
+**Sayısal örnek:** pikseller [10, 20, 30, 40, 50, 60, 200, 240].
+- **1. tur:** T₀ = ortalama = 81.25. G1 = {200, 240}, μ1 = 220; G2 = {10…60}, μ2 = 35. T = (220 + 35)/2 = **127.5**. ΔT = 46.25, devam.
+- **2. tur:** gruplar aynı kalır, T = 127.5, ΔT = 0 < 0.5, **dur**.
+- Sonuç: T = 127.5, 2 iterasyon. Siyah-beyaz: [0, 0, 0, 0, 0, 0, 255, 255].
+
+Ortalama (81.25), parlak piksellerin azlığı yüzünden koyu tarafa kaymıştı. Algoritma eşiği iki grubun tam ortasına taşıdı.
+
+**Otsu ile farkı:** İkisi de global tek bir T bulur. Iteratif yöntem grup ortalamalarının orta noktasını arar; Otsu bütün T'leri deneyip sınıflar arası varyansı en büyük yapanı seçer. İki tepeli (bimodal) histogramlarda genelde çok yakın sonuç verirler (testte ikisi de iki tepenin arasına düşüyor).
+
+### 3.3 `equalize_hist_manual` — `src/ops/histogram.py`
+
+**Formül:** $s_k = (L-1)\sum_{j=0}^{k} p_r(r_j)$, burada $p_r(r_j) = n_j / MN$ (j seviyesindeki piksel oranı).
+
+```python
+def equalize_hist_manual(gray):                        # (1)
+    n_k = np.bincount(gray.ravel(), minlength=256)     # (2)
+    p_r = n_k / gray.size                              # (3)
+    cdf = np.cumsum(p_r)                               # (4)
+    lut = np.round(255 * cdf).astype(np.uint8)         # (5)
+    return cv2.LUT(gray, lut)                          # (6)
+```
+
+1. **(1)** Gri bir görüntü alır; renkli görüntüde uygulama bunu Y (ya da V) kanalına uygular.
+2. **(2)** **Histogram, n_k:** `ravel()` görüntüyü tek boyutlu bir diziye açar; `bincount` her değerden kaç tane olduğunu sayar. `minlength=256` hiç görünmeyen seviyeler için de 0 yazar, böylece dizi her zaman 256 uzunlukta olur.
+3. **(3)** **Normalize histogram, p_r(r_k) = n_k / MN:** `gray.size` = M·N, toplam piksel sayısı. Artık her değer bir olasılık ve toplamları 1.
+4. **(4)** **Birikimli toplam, Σ_{j≤k} p_r(r_j):** `cumsum` her k için 0'dan k'ya kadar olan olasılıkları toplar. Bu CDF: "k'dan küçük ya da eşit piksellerin oranı". Hep artar ve 1'de biter.
+5. **(5)** **s_k = (L − 1) · CDF:** L = 256 seviye, yani 255 ile çarpılıp en yakın tam sayıya yuvarlanır. Bu dizi eşleme tablosu: k seviyesi s_k'ya gider.
+6. **(6)** Her piksel tablodan geçirilir (Contrast Stretching'deki gibi bir LUT). CDF hep arttığı için eşleme sırayı bozmaz: koyu piksel koyuluğunu korur, sadece seviyeler aralığa yayılır.
+
+**Sayısal örnek:** 16 pikselli bir görüntü: 8 tane 50, 4 tane 100, 4 tane 200.
+
+| Seviye | p_r | CDF | s_k |
+|---|---|---|---|
+| 50 | 8/16 = 0.5 | 0.5 | round(127.5) = **128** (numpy .5'i çift sayıya yuvarlar) |
+| 100 | 0.25 | 0.75 | round(191.25) = **191** |
+| 200 | 0.25 | 1.0 | **255** |
+
+Seviyeler artık aralığa yayıldı; en çok bulunan seviye (50) aralığın ortasına taşındı.
+
+**OpenCV'nin `equalizeHist`'iyle farkı:** OpenCV CDF'yi, görüntüdeki en küçük seviye 0'a gidecek şekilde yeniden ölçekler: $(cdf - cdf_{min})/(MN - cdf_{min})$. Kitaptaki formülde en küçük seviye $255 \cdot p_r(r_{min})$'e gider. Sonuçlar çok yakın (testte ortalama fark 3 seviyenin altında); fark en çok karanlık uçta görülür.
+
+---
+
+## 4. Olası demo soruları (kısa cevaplar)
+
+**Temeller (Phase 0)**
 1. **"OpenCV neden BGR kullanıyor, ekranda renkler neden ters çıkmıyor?"** — OpenCV tarihsel nedenlerle BGR sırası kullanıyor. Ekrana basmadan önce `cvtColor(BGR2RGB)` ile çeviriyoruz (`to_qimage`).
 2. **"Grayscale'de neden yeşilin ağırlığı en büyük?"** — İnsan gözü yeşile en duyarlı; ağırlıklar algılanan parlaklığı (luminance) taklit ediyor.
-3. **"90° döndürmede interpolasyon gerekir mi?"** — Hayır. Pikseller sadece yer değiştiriyor; dört kez döndürünce orijinali birebir geri alırız.
+3. **"90° döndürmede interpolasyon gerekir mi?"** — Hayır. Pikseller sadece yer değiştiriyor; dört kez döndürünce orijinali birebir geri alırız. 30° döndürmede ise hedef pikseller kaynakta tam sayı olmayan konumlara düşer, interpolasyon gerekir.
 4. **"Gamma'yı neden LUT ile yaptın?"** — Nokta işlemi olduğu için çıktı sadece giriş değerine bağlı. 256 değeri bir kez hesaplamak, her piksel için `pow` çağırmaktan çok daha hızlı.
-5. **"γ = 0.5 ne yapar?"** — $s = r^{0.5}$, köşegenin üstünde bir eğri; koyu tonları açar. Örneğin r = 64 → s ≈ 128.
-6. **"Türkçe karakterli dosya adında neden hata almıyorsun?"** — `imread` yerine `np.fromfile` + `imdecode` kullanıyorum; Windows'taki unicode yol sorununu aşıyor.
+5. **"Türkçe karakterli dosya adında neden hata almıyorsun?"** — `imread` yerine `np.fromfile` + `imdecode` kullanıyorum; Windows'taki unicode yol sorununu aşıyor.
+
+**Affine**
+
+6. **"Döndürdüğünde köşeler neden kesilmiyor?"** — `fit_matrix` köşeleri M ile dönüştürüp sınır kutusunu buluyor, M'yi kutunun sol üstüne kaydırıyor ve çıktıyı kutu boyutunda yapıyor. Expand canvas kapalıyken slayttaki gibi kesiliyor.
+7. **"Neden 3×3 homojen matris?"** — Öteleme 2×2 matrisle yazılamaz. Homojen koordinatla öteleme de çarpım olur ve dönüşümler çarpılarak birleştirilir. Sıra önemli: döndür-sonra-ötele ≠ ötele-sonra-döndür.
+8. **"Nearest ile Bicubic farkı?"** — Nearest en yakın kaynak pikseli kopyalar (büyütmede blok blok görünür), Bilinear 4 komşunun, Bicubic 16 komşunun ağırlıklı ortalamasını alır; daha yumuşak ve keskin sonuç verir.
+
+**Yoğunluk ve histogram**
+
+9. **"Contrast stretching ile histogram eşitleme arasındaki fark?"** — Germe doğrusal (parçalı); seviyeler arasındaki oranlar korunur. Eşitleme CDF'ye göre doğrusal olmayan bir eşleme; histogramı düzleştirmeye çalışır ve kalabalık seviyeleri birbirinden uzaklaştırır.
+10. **"Renkli görüntüyü neden B, G, R ayrı ayrı eşitlemiyorsun?"** — Her kanal farklı miktarda değişir ve renk tonu kayar. Parlaklık kanalını (Y ya da V) eşitleyince renkler korunur.
+11. **"Eşitlenmiş histogram neden tam düz değil?"** — Seviyeler ayrık. Aynı seviyedeki pikseller bölünemez, hep birlikte tek bir yeni seviyeye gider. Bu yüzden histogramda boşluklar ve tepeler kalır; düz olan CDF'dir (yaklaşık bir doğru).
+
+**Filtreler**
+
+12. **"Tuz-biber gürültüsünde neden median?"** — Tek bir aşırı piksel sıralamada uca düşer, ortanca değer olamaz; bu yüzden tamamen yok olur. Mean ise onu ortalamaya katar ve gri bir leke bırakır.
+13. **"Sobel'i neden `CV_64F` ile hesapladın?"** — Türev negatif olabilir. `uint8` negatifleri 0'a keser, kenarların yarısı kaybolur. Float hesaplayıp `convertScaleAbs` ile |G| gösteriyoruz.
+14. **"Laplacian ile keskinleştirme nasıl oluyor?"** — Laplacian kenarlarda büyük. Çekirdeğin merkezi negatif olduğu için $g = f - c\nabla^2 f$ kenarın iki yanındaki farkı büyütüyor, görüntü keskin görünüyor.
+
+**Threshold ve morfoloji**
+
+15. **"Iteratif eşik nasıl çalışıyor?"** — T₀ = ortalama; iki gruba ayır; grup ortalamalarının orta noktası yeni T; T 0.5'ten az değişene kadar tekrar. (§3.2'deki örnek.)
+16. **"Otsu neden yazı örneğinde başarısız?"** — Aydınlatma eşit değil. Sağ alt köşedeki "beyaz" kâğıt yaklaşık 70 seviyesinde, yani Otsu'nun bulduğu T'nin (~141) çok altında, bu yüzden siyah çıkıyor. Tek bir global T hem aydınlık hem karanlık bölgeyi ayıramaz; bölgesel (adaptive) eşik ya da önce top-hat ile aydınlatmayı düzeltmek gerekir.
+17. **"Opening ile closing farkı?"** — Opening önce aşındırır, sonra genişletir: küçük beyaz noktaları siler. Closing önce genişletir, sonra aşındırır: küçük siyah delikleri doldurur. İkisi de idempotent.
+18. **"Yapısal elemanın şekli neyi değiştirir?"** — Sonuç, B'nin şekline benzer. Disk köşeleri yuvarlar, kare köşeleri korur, yatay çizgi sadece yatay yönde etki eder (ör. yatay boşlukları kapatır).

@@ -14,6 +14,7 @@ import cv2
 import numpy as np
 import pytest
 
+from app.docks.theory import snippet
 from core import registry as R
 from core.samples import load_sample
 
@@ -47,15 +48,35 @@ def test_snippet_uses_only_opencv4_api(op):
     assert not bad, f"{op.id} uses cv2 names not checked against OpenCV 4.x: {sorted(bad)}"
 
 
-@pytest.mark.parametrize("op", OPS, ids=lambda op: op.id)
-def test_snippet_reproduces_the_app_result(op):
-    img = load_sample("low_contrast")
-    params = op.defaults()
-    for p in op.params:  # use a non-default value where possible, so parameters really matter
+def variants(op) -> list[dict]:
+    """Defaults, then each choice value and each flipped bool, one at a time (covers every mode)."""
+    base = op.defaults()
+    for p in op.params:  # a non-default float, so the parameter really matters
         if p.kind == "float" and p.max is not None:
-            params[p.key] = p.coerce((p.default + p.max) / 2)
-    scope = {"cv2": cv2, "np": np, "img": img.copy()}
-    exec(op.code(params), scope)  # noqa: S102 — our own snippet, run in a test
+            base[p.key] = p.coerce((p.default + p.max) / 2)
+    out = [base]
+    for p in op.params:
+        if p.kind == "choice":
+            out += [{**base, p.key: c} for c in p.choices if c != base[p.key]]
+        elif p.kind == "bool":
+            out.append({**base, p.key: not base[p.key]})
+    return out
+
+
+CASES = [(op, v) for op in OPS for v in variants(op)]
+
+
+@pytest.mark.parametrize("op, params", CASES, ids=[f"{op.id}-{i}" for i, (op, _) in enumerate(CASES)])
+def test_snippet_reproduces_the_app_result(op, params):
+    img = load_sample("holes" if op.input_kind == "binary" else "low_contrast")
+    res = R.run(op, img, params)
+    src = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY) if op.input_kind != "any" and img.ndim == 3 else img
+    scope = {"cv2": cv2, "np": np, "img": src.copy()}
+    exec(snippet(op, res.params, res.info), scope)  # noqa: S102 — our own snippet, run in a test
     assert "result" in scope, f"{op.id}: the snippet must assign `result`"
-    expected = R.run(op, img, params).image
-    assert np.array_equal(scope["result"], expected), f"{op.id}: snippet output differs from the app"
+    assert np.array_equal(scope["result"], res.image), f"{op.id} {params}: snippet output differs from the app"
+
+
+def test_gray_input_ops_say_so_in_the_snippet():
+    op = R.get("filters.sobel")
+    assert snippet(op, op.defaults()).startswith("# img is a grayscale image")

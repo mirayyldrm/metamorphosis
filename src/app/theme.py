@@ -65,6 +65,7 @@ def accent_rules(accent: str) -> str:
     """QSS for widgets that take a section's accent (slider fill, primary button)."""
     return f"""
     QSlider::sub-page:horizontal {{ background: {accent}; border-radius: 2px; }}
+    QSlider::sub-page:horizontal:disabled {{ background: {rgba(accent, 0.3)}; }}
     QPushButton[primary="true"] {{ background: {accent}; color: {on_accent(accent)}; border-color: {accent}; }}
     QPushButton[primary="true"]:hover {{ border-color: {accent}; }}
     QPushButton[primary="true"]:disabled {{ background: {rgba(accent, 0.35)}; color: {on_accent(accent)}; }}
@@ -124,6 +125,9 @@ def stylesheet(c: ThemeColors) -> str:
     QScrollBar::add-page, QScrollBar::sub-page {{ background: transparent; }}
     QSlider::groove:horizontal {{ height: 4px; background: {c.border}; border-radius: 2px; }}
     QSlider::handle:horizontal {{ background: {c.text}; width: 14px; height: 14px; margin: -5px 0; border-radius: 7px; }}
+    QSlider::handle:horizontal:disabled {{ background: {c.border}; }}
+    QLabel:disabled, QCheckBox:disabled, QSpinBox:disabled, QDoubleSpinBox:disabled, QComboBox:disabled {{
+        color: {c.muted}; }}
     QToolTip {{ background: {c.panel}; color: {c.text}; border: 1px solid {c.border}; padding: 4px 6px; }}
     QSplitter::handle {{ background: {c.bg}; }}
     QGraphicsView {{ background: {c.canvas}; border: none; }}

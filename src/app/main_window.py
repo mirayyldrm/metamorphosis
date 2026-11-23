@@ -2,36 +2,34 @@
 
 from __future__ import annotations
 
-import logging
 import platform
 from pathlib import Path
 
 import cv2
-import numpy as np
 from PySide6.QtCore import QLocale, QSettings, Qt
 from PySide6.QtGui import QAction, QActionGroup, QKeySequence, QPixmap, QShortcut
 from PySide6.QtWidgets import (QApplication, QDockWidget, QHBoxLayout, QLabel, QMainWindow, QMenu, QMessageBox, QSizePolicy,
-                               QTabWidget, QVBoxLayout, QWidget)
+                               QTabWidget, QWidget)
 
 from app import theme
 from app.docks.theory import TheoryPanel, placeholder
 from app.empty_state import empty_state, result_placeholder
+from app.docks.histogram import HistogramPanel
+from app.docks.history import HistoryPanel
 from app.file_actions import FileActionsMixin
+from app.op_flow import OperationFlowMixin
 from app.icon import app_icon, draw_strip
 from app.image_view import ImagePanel, ViewSync
 from app.op_panel import OperationPanel
-from core import registry as R
 from core.registry import Operation, OpResult
-from core.samples import SAMPLES, load_sample
+from core.samples import SAMPLES
 from core.state import ImageState
-from core.utils import channel_name, pixel_text
 
 APP_NAME = "Metamorphosis"
 APP_TITLE = "Metamorphosis — COMP 4360 Image Lab"
-log = logging.getLogger(__name__)
 
 
-class MainWindow(FileActionsMixin, QMainWindow):
+class MainWindow(OperationFlowMixin, FileActionsMixin, QMainWindow):
     def __init__(self, settings: QSettings | None = None) -> None:
         super().__init__()
         locale = QLocale(QLocale.Language.English, QLocale.Country.UnitedStates)
@@ -75,12 +73,13 @@ class MainWindow(FileActionsMixin, QMainWindow):
         self.act_save = self._action("Save Result", self.save, QKeySequence.StandardKey.Save, "Save the Result (Ctrl+S)")
         self.act_save_as = self._action("Save Result As…", self.save_as, "Ctrl+Shift+S", "Save the Result under a new name")
         self.act_exit = self._action("Exit", self.close, QKeySequence.StandardKey.Quit)
-        self.act_undo = self._action("Undo", lambda: None, QKeySequence.StandardKey.Undo, "Undo (Ctrl+Z) — arrives in Phase 1")
-        self.act_redo = self._action("Redo", lambda: None, [QKeySequence("Ctrl+Shift+Z"), QKeySequence("Ctrl+Y")],
-                                     "Redo (Ctrl+Shift+Z / Ctrl+Y) — arrives in Phase 1")
-        self.act_undo.setEnabled(False)
-        self.act_redo.setEnabled(False)
-        self.act_reset = self._action("Reset to Original", self.reset, "Ctrl+R", "Reset the Result to the Original (Ctrl+R)")
+        self.act_undo = self._action("Undo", self.undo, QKeySequence.StandardKey.Undo, "Undo the last step (Ctrl+Z)")
+        self.act_redo = self._action("Redo", self.redo, [QKeySequence("Ctrl+Shift+Z"), QKeySequence("Ctrl+Y")],
+                                     "Redo (Ctrl+Shift+Z / Ctrl+Y)")
+        self.act_reset = self._action("Reset to Original", self.reset, "Ctrl+R",
+                                      "Reset the Result to the Original (Ctrl+R); undoable")
+        self.act_rebase = self._action("Use Result as Original", self.use_result_as_original,
+                                       tip="Make the current Result the new Original and start a fresh history")
         self.act_fit = self._action("Fit to Window", self.fit, "F", "Fit both images to their panels (F)")
         self.act_100 = self._action("Actual Size (100 %)", self.actual_size, "1", "Show pixels 1:1 (1)")
         self.act_about = self._action(f"About {APP_NAME}", self.about)
@@ -152,13 +151,16 @@ class MainWindow(FileActionsMixin, QMainWindow):
         # tab bar painted over the content when two tabified groups share the bottom area.
         self.analysis_tabs = QTabWidget()
         self.analysis_tabs.setDocumentMode(True)
-        self.analysis_tabs.addTab(placeholder("The histogram of the active panel appears here."), "Histogram")
+        self.histogram = HistogramPanel(self.colors)
+        self.history = HistoryPanel(self.colors)
+        self.history.jumpRequested.connect(self.jump_to)
+        self.analysis_tabs.addTab(self.histogram, "Histogram")
         self.analysis_tabs.addTab(placeholder("Pixel values of both panels under the cursor appear here."),
                                   "Pixel Inspector")
         self.lesson_tabs = QTabWidget()
         self.lesson_tabs.setDocumentMode(True)
         self.lesson_tabs.addTab(self.theory, "Theory")
-        self.lesson_tabs.addTab(placeholder("Applied operations are listed here."), "History")
+        self.lesson_tabs.addTab(self.history, "History")
         self.dock_analysis = self._dock("Histogram && Pixel Inspector", "AnalysisDock", self.analysis_tabs)
         self.dock_lesson = self._dock("Theory && History", "LessonDock", self.lesson_tabs)
         for d in (self.dock_analysis, self.dock_lesson):
@@ -182,7 +184,7 @@ class MainWindow(FileActionsMixin, QMainWindow):
         m = mb.addMenu("&Edit")
         m.addActions([self.act_undo, self.act_redo])
         m.addSeparator()
-        m.addAction(self.act_reset)
+        m.addActions([self.act_reset, self.act_rebase])
         m = mb.addMenu("&View")
         m.addActions([self.act_fit, self.act_100, self.act_sync])
         m.addSeparator()
@@ -221,92 +223,6 @@ class MainWindow(FileActionsMixin, QMainWindow):
             sb.addPermanentWidget(w)
         sb.showMessage("Ready — open an image (Ctrl+O), drop one here, or load a sample.")
 
-    def load_sample(self, key: str) -> None:
-        sample = next(s for s in SAMPLES if s.key == key)
-        self.load_image(load_sample(key), f"{sample.title} (sample)", None, [])
-
-    def load_image(self, img: np.ndarray, name: str, path: Path | None, notes: list[str]) -> None:
-        self._preview = None
-        self._save_path = None
-        self.state.load(img, name, path)
-        self.original_panel.set_image(self.state.original)
-        self.result_panel.set_image(self.state.current)
-        self.op_panel.set_image_loaded(True)
-        self._set_active(self.result_panel)
-        self._update_enabled()
-        h, w = img.shape[:2]
-        self.sb_size.setText(f"{w}×{h} · {channel_name(img)}")
-        self.sb_last.setText("")
-        msg = f"Opened {name}"
-        self.statusBar().showMessage(msg + (f" — {'; '.join(notes)}" if notes else ""), 8000)
-
-    # ----- operations -------------------------------------------------------
-    def _op_selected(self, op: Operation) -> None:
-        self.theory.show_op(op, self.op_panel.params())
-
-    def _run(self, op: Operation, params: dict) -> OpResult | None:
-        """Run an operation on the current Result; report errors without crashing."""
-        if not self.state.has_image:
-            self.statusBar().showMessage("Open an image first (Ctrl+O).", 5000)
-            return None
-        try:
-            return R.run(op, self.state.current, params)
-        except Exception as exc:  # any failure must leave the app usable
-            log.exception("Operation %s failed", op.id)
-            self.statusBar().showMessage(f"⚠ {op.name} failed: {exc}", 10000)
-            return None
-
-    def apply_instant(self, op: Operation) -> None:
-        self.cancel_preview()
-        res = self._run(op, {})
-        if res is not None:
-            self._commit(op, res)
-
-    def preview(self, op: Operation, params: dict) -> None:
-        res = self._run(op, params)
-        if res is None:
-            return
-        self._preview = (op, params, res)
-        self.result_panel.set_image(res.image)
-        self.theory.update_params(res.params)
-        self.sb_last.setText(f"Preview: {self._describe(op, res)}")
-
-    def apply(self, op: Operation, params: dict) -> None:
-        if self._preview and self._preview[0] is op and self._preview[1] == params:
-            res = self._preview[2]
-        else:
-            res = self._run(op, params)
-        self._preview = None
-        if res is not None:
-            self._commit(op, res)
-
-    def cancel_preview(self) -> None:
-        if self._preview is not None:
-            self._preview = None
-            self.result_panel.set_image(self.state.current)
-            self.sb_last.setText("Preview cancelled")
-
-    def _commit(self, op: Operation, res: OpResult) -> None:
-        self.state.commit(res.image)
-        self.result_panel.set_image(res.image)
-        self._set_active(self.result_panel)
-        self.sb_last.setText(self._describe(op, res))
-        if res.notes:
-            self.statusBar().showMessage(f"{op.name}: {'; '.join(res.notes)}", 6000)
-
-    @staticmethod
-    def _describe(op: Operation, res: OpResult) -> str:
-        params = ", ".join(f"{k}={v:.2f}" if isinstance(v, float) else f"{k}={v}" for k, v in res.params.items())
-        return f"{op.name}{f' ({params})' if params else ''} · {res.ms:.1f} ms"
-
-    def reset(self) -> None:
-        if not self.state.has_image:
-            return
-        self._preview = None
-        self.state.reset()
-        self.result_panel.set_image(self.state.current)
-        self.sb_last.setText("Reset to Original")
-
     # ----- view -------------------------------------------------------------
     def fit(self) -> None:
         self.view_sync.fit_all()
@@ -323,6 +239,7 @@ class MainWindow(FileActionsMixin, QMainWindow):
         self.active_panel = panel
         for p in (self.original_panel, self.result_panel):
             p.set_active(p is panel)
+        self.histogram.set_active("original" if panel is self.original_panel else "result")
         if self.state.has_image:
             self.sb_zoom.setText(f"{panel.view.zoom() * 100:.0f} %")
 
@@ -330,19 +247,11 @@ class MainWindow(FileActionsMixin, QMainWindow):
         if self.sender() is self.active_panel.view:
             self.sb_zoom.setText(f"{z * 100:.0f} %")
 
-    def _hovered(self, x: int, y: int) -> None:
-        if x < 0 or not self.state.has_image:
-            self.sb_cursor.setText("")
-            return
-        shown = self._preview[2].image if self._preview else self.state.current
-        self.sb_cursor.setText(f"x={x}, y={y}   Original {pixel_text(self.state.original, x, y)}"
-                               f"   Result {pixel_text(shown, x, y)}")
-
     def set_theme(self, key: str) -> None:
         self.colors = theme.THEMES[key]
         theme.apply_theme(QApplication.instance(), self.colors)
-        self.op_panel.set_colors(self.colors)
-        self.theory.set_colors(self.colors)
+        for w in (self.op_panel, self.theory, self.history, self.histogram):
+            w.set_colors(self.colors)
         (self.act_dark if key == "dark" else self.act_light).setChecked(True)
         self._update_theme_button()
         self.settings.setValue("theme", key)
@@ -353,11 +262,6 @@ class MainWindow(FileActionsMixin, QMainWindow):
     def _update_theme_button(self) -> None:
         if hasattr(self, "act_toggle_theme"):
             self.act_toggle_theme.setText("☀  Light" if self.colors.key == "dark" else "☾  Dark")
-
-    def _update_enabled(self) -> None:
-        has = self.state.has_image
-        for a in (self.act_save, self.act_save_as, self.act_reset, self.act_fit, self.act_100):
-            a.setEnabled(has)
 
     def about_box(self) -> QMessageBox:
         """The About dialog (built separately so tests and screenshots can show it non-modally)."""

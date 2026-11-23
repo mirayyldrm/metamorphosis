@@ -9,7 +9,7 @@ from conftest import EDGE_IMAGES
 from core import registry as R
 from core.io import ImageIOError, normalize, read_image, write_image
 from core.samples import SAMPLES, load_sample, morph_outline
-from core.state import ImageState
+from core.state import HistoryEntry, ImageState
 
 
 # ----- registry ---------------------------------------------------------------
@@ -141,9 +141,45 @@ def test_morph_outline_endpoints():
 
 def test_state_load_commit_reset(color):
     st = ImageState()
-    assert not st.has_image
+    assert not st.has_image and not st.can_undo
     st.load(color, "x")
-    st.commit(255 - st.current)
+    st.commit(255 - st.current, HistoryEntry("intensity.negative", "Negative"))
     assert not np.array_equal(st.current, st.original)
-    st.reset()
+    st.reset()                                    # reset is an undoable step
     assert np.array_equal(st.current, st.original) and st.current is not st.original
+    assert st.undo() and not np.array_equal(st.current, st.original)
+
+
+def test_history_timeline_undo_redo_jump(color):
+    st = ImageState()
+    st.load(color, "x")
+    for i in range(3):
+        st.commit(np.full_like(color, i), HistoryEntry("op", f"step {i}"))
+    assert [e.label for e in st.entries()] == ["Open x", "step 0", "step 1", "step 2"]
+    st.undo()
+    st.undo()
+    assert st.index == 1 and st.can_redo and st.current[0, 0, 0] == 0
+    st.redo()
+    assert st.current[0, 0, 0] == 1
+    st.jump(0)
+    assert np.array_equal(st.current, color)
+    st.commit(np.full_like(color, 9), HistoryEntry("op", "new"))   # drops the redo part
+    assert [e.label for e in st.entries()] == ["Open x", "new"] and not st.can_redo
+    with pytest.raises(IndexError):
+        st.jump(5)
+
+
+def test_history_memory_budget_drops_oldest(color):
+    st = ImageState(budget=color.nbytes * 3)
+    st.load(color, "x")
+    for i in range(6):
+        st.commit(np.full_like(color, i), HistoryEntry("op", f"step {i}"))
+    assert len(st.entries()) == 3 and st.entries()[-1].label == "step 5" and st.index == 2
+
+
+def test_use_result_as_original(color):
+    st = ImageState()
+    st.load(color, "x")
+    st.commit(255 - color, HistoryEntry("op", "neg"))
+    st.use_result_as_original()
+    assert np.array_equal(st.original, 255 - color) and len(st.entries()) == 1 and not st.can_undo

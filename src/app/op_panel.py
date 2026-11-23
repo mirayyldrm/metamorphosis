@@ -9,7 +9,8 @@ from __future__ import annotations
 from typing import Any
 
 from PySide6.QtCore import Qt, QTimer, Signal
-from PySide6.QtWidgets import QCheckBox, QHBoxLayout, QLabel, QLineEdit, QPushButton, QTreeWidgetItem, QVBoxLayout, QWidget
+from PySide6.QtWidgets import (QCheckBox, QHBoxLayout, QLabel, QLineEdit, QPushButton, QScrollArea, QSplitter,
+                               QTreeWidgetItem, QVBoxLayout, QWidget)
 
 from app.op_tree import GROUPS, ROLE_ID, ROLE_KIND, OpTree, TreeDelegate
 from app.param_form import ParamForm
@@ -34,6 +35,7 @@ class OperationPanel(QWidget):
         self._op: Operation | None = None
         self._form: ParamForm | None = None
         self._has_image = False
+        self._image_size: tuple[int, int] | None = None
         self._dirty = False
 
         self.search = QLineEdit()
@@ -81,9 +83,10 @@ class OperationPanel(QWidget):
         self.apply_btn.setToolTip("Commit this operation to the Result")
         self.apply_btn.clicked.connect(self._apply)
 
+        # Parameters scroll (long forms like Contrast Stretching); the action buttons stay visible below.
         self.params_box = QWidget()
         pb = QVBoxLayout(self.params_box)
-        pb.setContentsMargins(14, 10, 14, 12)
+        pb.setContentsMargins(14, 10, 14, 6)
         pb.setSpacing(6)
         pb.addWidget(caption)
         pb.addWidget(self.op_title)
@@ -93,14 +96,19 @@ class OperationPanel(QWidget):
         row1.addWidget(self.live)
         row1.addStretch(1)
         row1.addWidget(self.reset_btn)
-        row2 = QHBoxLayout()
+        pb.addLayout(row1)
+        pb.addStretch(1)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        scroll.setWidget(self.params_box)
+        buttons = QWidget()
+        row2 = QHBoxLayout(buttons)
+        row2.setContentsMargins(14, 6, 14, 12)
         row2.addWidget(self.preview_btn)
         row2.addStretch(1)
         row2.addWidget(self.cancel_btn)
         row2.addWidget(self.apply_btn)
-        pb.addSpacing(4)
-        pb.addLayout(row1)
-        pb.addLayout(row2)
 
         top = QVBoxLayout()
         top.setContentsMargins(10, 10, 10, 4)
@@ -109,12 +117,15 @@ class OperationPanel(QWidget):
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(0)
         lay.addLayout(top)
-        lay.addWidget(self.tree, 1)
-        sep = QWidget()
-        sep.setFixedHeight(1)
-        sep.setObjectName("Separator")
-        lay.addWidget(sep)
-        lay.addWidget(self.params_box)
+        split = QSplitter(Qt.Orientation.Vertical)  # drag the divider to give the tree or the form more room
+        split.setChildrenCollapsible(False)
+        split.setObjectName("SideSplit")
+        split.addWidget(self.tree)
+        split.addWidget(scroll)
+        split.setStretchFactor(0, 1)
+        split.setStretchFactor(1, 1)
+        lay.addWidget(split, 1)
+        lay.addWidget(buttons)
 
         self._debounce = QTimer(self)
         self._debounce.setSingleShot(True)
@@ -204,7 +215,7 @@ class OperationPanel(QWidget):
             self.hint.setText("No parameters — applied on click. Click again (or press Apply) to apply once more.")
         else:
             self.hint.setText(op.tooltip or "Adjust the parameters; the Result updates live.")
-            self._form = ParamForm(op)
+            self._form = ParamForm(op, self._image_size)
             self._form.changed.connect(self._params_changed)
             self.form_host.addWidget(self._form)
         self._sync_tree_selection(op)
@@ -274,6 +285,12 @@ class OperationPanel(QWidget):
         self._dirty = False
         self._refresh_buttons()
 
+    def set_image_size(self, size: tuple[int, int] | None) -> None:
+        """(width, height) of the current Result, for image-dependent ranges such as translation."""
+        self._image_size = size
+        if self._form is not None and size:
+            self._form.set_image_size(*size)
+
     def _refresh_buttons(self) -> None:
         op, img = self._op, self._has_image
         parametric = op is not None and not op.instant
@@ -296,4 +313,4 @@ class OperationPanel(QWidget):
     def _apply_local_style(self) -> None:
         """Slider fill and Apply button take the selected operation's section accent."""
         accent = R.section(self._op.section).accent if self._op else self._colors.accent
-        self.setStyleSheet(accent_rules(accent) + f"#Separator {{ background: {self._colors.border}; }}")
+        self.setStyleSheet(accent_rules(accent) + f"#SideSplit::handle {{ background: {self._colors.border}; height: 1px; }}")

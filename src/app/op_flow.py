@@ -1,0 +1,177 @@
+"""Loading, previewing, applying, undo/redo and history for the main window.
+
+Kept apart from main_window.py (which builds the widgets) so each file stays small.
+The mixin expects the widgets MainWindow creates: state, panels, op_panel,
+theory, history, histogram, the status-bar labels and the undo/redo actions.
+"""
+
+from __future__ import annotations
+
+import logging
+from pathlib import Path
+
+import numpy as np
+
+from core import registry as R
+from core.registry import Operation, OpResult
+from core.samples import SAMPLES, load_sample
+from core.state import HistoryEntry
+from core.utils import describe, pixel_text
+
+log = logging.getLogger(__name__)
+
+
+def describe_run(op: Operation, res: OpResult, with_ms: bool = True) -> str:
+    """'Gamma Correction (gamma=0.50) · 0.3 ms' style label."""
+    params = ", ".join(f"{k}={v:.2f}" if isinstance(v, float) else f"{k}={v}" for k, v in res.params.items())
+    text = f"{op.name}{f' ({params})' if params else ''}"
+    return f"{text} · {res.ms:.1f} ms" if with_ms else text
+
+
+class OperationFlowMixin:
+    _preview: tuple[Operation, dict, OpResult] | None
+
+    # ----- loading ----------------------------------------------------------
+    def load_sample(self, key: str) -> None:
+        sample = next(s for s in SAMPLES if s.key == key)
+        self.load_image(load_sample(key), f"{sample.title} (sample)", None, [])
+
+    def load_image(self, img: np.ndarray, name: str, path: Path | None, notes: list[str]) -> None:
+        self._preview = None
+        self._save_path = None
+        self.state.load(img, name, path)
+        self.original_panel.set_image(self.state.original)
+        self.op_panel.set_image_loaded(True)
+        self.histogram.set_overlay(None)
+        self._result_changed()
+        self._set_active(self.result_panel)
+        self.sb_last.setText("")
+        self.statusBar().showMessage(f"Opened {name}" + (f" — {'; '.join(notes)}" if notes else ""), 8000)
+
+    # ----- running operations -------------------------------------------------
+    def _op_selected(self, op: Operation) -> None:
+        self.theory.show_op(op, self.op_panel.params())
+        self.histogram.set_overlay(None)
+        if op.hist_compare:
+            self.histogram.set_compare(True)
+            self.analysis_tabs.setCurrentWidget(self.histogram)
+
+    def _run(self, op: Operation, params: dict) -> OpResult | None:
+        """Run an operation on the current Result; report errors without crashing."""
+        if not self.state.has_image:
+            self.statusBar().showMessage("Open an image first (Ctrl+O).", 5000)
+            return None
+        try:
+            return R.run(op, self.state.current, params)
+        except Exception as exc:  # any failure must leave the app usable
+            log.exception("Operation %s failed", op.id)
+            self.statusBar().showMessage(f"⚠ {op.name} failed: {exc}", 10000)
+            return None
+
+    def _show_run(self, op: Operation, res: OpResult) -> None:
+        """Theory info/code and the threshold view on the histogram for a preview or apply."""
+        self.theory.update_run(res.params, res.info)
+        if "T" in res.info and "_input" in res.info:
+            self.histogram.set_overlay(res.info["_input"], res.info["T"])
+        if res.notes:
+            self.statusBar().showMessage(f"{op.name}: {'; '.join(res.notes)}", 8000)
+
+    def apply_instant(self, op: Operation) -> None:
+        self.cancel_preview()
+        res = self._run(op, {})
+        if res is not None:
+            self._commit(op, res)
+
+    def preview(self, op: Operation, params: dict) -> None:
+        res = self._run(op, params)
+        if res is None:
+            return
+        self._preview = (op, params, res)
+        self.result_panel.set_image(res.image)
+        self.histogram.set_images(self.state.original, res.image)
+        self._show_run(op, res)
+        self.sb_last.setText(f"Preview: {describe_run(op, res)}")
+
+    def apply(self, op: Operation, params: dict) -> None:
+        if self._preview and self._preview[0] is op and self._preview[1] == params:
+            res = self._preview[2]
+        else:
+            res = self._run(op, params)
+        self._preview = None
+        if res is not None:
+            self._commit(op, res)
+
+    def cancel_preview(self) -> None:
+        if self._preview is not None:
+            self._preview = None
+            self._result_changed()
+            self.sb_last.setText("Preview cancelled")
+
+    def _commit(self, op: Operation, res: OpResult) -> None:
+        entry = HistoryEntry(op.id, describe_run(op, res, with_ms=False), dict(res.params), res.ms)
+        self.state.commit(res.image, entry)
+        self._show_run(op, res)
+        self._result_changed()
+        self._set_active(self.result_panel)
+        self.sb_last.setText(describe_run(op, res))
+
+    # ----- history ----------------------------------------------------------
+    def _history_step(self, change) -> None:
+        if not self.state.has_image:
+            return
+        self._preview = None
+        self.op_panel.set_image_loaded(True)  # drops a pending preview in the panel
+        if change():
+            self._result_changed()
+            self.sb_last.setText(f"Now at step {self.state.index + 1}: {self.state.entries()[self.state.index].label}")
+
+    def undo(self) -> None:
+        self._history_step(self.state.undo)
+
+    def redo(self) -> None:
+        self._history_step(self.state.redo)
+
+    def jump_to(self, index: int) -> None:
+        self._history_step(lambda: (self.state.jump(index), True)[1])
+
+    def reset(self) -> None:
+        self._history_step(lambda: (self.state.reset(), True)[1])
+
+    def use_result_as_original(self) -> None:
+        if not self.state.has_image:
+            return
+        self._preview = None
+        self.state.use_result_as_original()
+        self.original_panel.set_image(self.state.original)
+        self._result_changed()
+        self.statusBar().showMessage("The Result is now the Original; history starts again from here.", 6000)
+
+    # ----- keeping the UI in step -------------------------------------------
+    def shown_result(self) -> np.ndarray | None:
+        """The image in the Result panel: the preview if there is one, else the committed Result."""
+        return self._preview[2].image if self._preview else self.state.current
+
+    def _result_changed(self) -> None:
+        current = self.state.current
+        self.result_panel.set_image(current)
+        self.history.set_entries(self.state.entries(), self.state.index)
+        self.histogram.set_images(self.state.original, current)
+        if current is not None:
+            h, w = current.shape[:2]
+            self.op_panel.set_image_size((w, h))
+            self.sb_size.setText(f"Result {describe(current)}")
+        self._update_enabled()
+
+    def _update_enabled(self) -> None:
+        has = self.state.has_image
+        for a in (self.act_save, self.act_save_as, self.act_reset, self.act_fit, self.act_100, self.act_rebase):
+            a.setEnabled(has)
+        self.act_undo.setEnabled(self.state.can_undo)
+        self.act_redo.setEnabled(self.state.can_redo)
+
+    def _hovered(self, x: int, y: int) -> None:
+        if x < 0 or not self.state.has_image:
+            self.sb_cursor.setText("")
+            return
+        self.sb_cursor.setText(f"x={x}, y={y}   Original {pixel_text(self.state.original, x, y)}"
+                               f"   Result {pixel_text(self.shown_result(), x, y)}")
