@@ -1,0 +1,21 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+
+# Build output
+build/
+dist/
+*.zip
+selftest_report.txt
+
+# Local-only data
+samples_local/
+tests/artifacts/
+
+# OS / editors
+.DS_Store
+.idea/
+.vscode/
+*.log

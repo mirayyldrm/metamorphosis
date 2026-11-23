@@ -1,0 +1,7 @@
+# Runtime + build dependencies, pinned (verified on macOS arm64, Python 3.14.8, 23 Nov 2026).
+# Exactly one OpenCV distribution: the contrib build is needed for cv2.ximgproc.
+PySide6-Essentials==6.12.0
+opencv-contrib-python-headless==5.1.0.95
+numpy==2.5.5
+matplotlib==3.11.2
+pyinstaller==6.22.3

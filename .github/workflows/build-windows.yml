@@ -1,0 +1,49 @@
+# Backup build: produce dist/DIP_Midterm.exe in the cloud (the repo must stay private).
+name: Build Windows exe
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    env:
+      QT_QPA_PLATFORM: offscreen
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.14"
+          architecture: x64
+          cache: pip
+          cache-dependency-path: requirements*.txt
+
+      - name: Install packages
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements-dev.txt
+
+      - name: Run tests
+        run: python -m pytest
+
+      - name: Build exe
+        run: python -m PyInstaller DIP_Midterm.spec --noconfirm --clean
+
+      - name: Self-test the frozen exe
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath dist\DIP_Midterm.exe -ArgumentList '--selftest', 'selftest_report.txt' -Wait -PassThru
+          Get-Content selftest_report.txt
+          exit $p.ExitCode
+
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: DIP_Midterm-windows
+          path: |
+            dist/DIP_Midterm.exe
+            selftest_report.txt
+          if-no-files-found: warn

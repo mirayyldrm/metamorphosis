@@ -1,0 +1,204 @@
+"""Operation registry: every operation is declared exactly once.
+
+The UI builds everything else from these declarations: the operations tree,
+the parameter controls, the Theory dock, history entries and pipeline steps.
+This module has no Qt imports.
+"""
+
+from __future__ import annotations
+
+import time
+from dataclasses import dataclass, field
+from typing import Any, Callable, Literal
+
+import numpy as np
+
+from core.utils import ensure_gray, to_uint8
+
+ParamKind = Literal["int", "odd_int", "float", "bool", "choice", "point", "matrix", "image"]
+WidgetKind = Literal["auto", "slider", "spin", "combo", "check"]
+InputKind = Literal["any", "gray", "binary"]
+
+
+@dataclass(frozen=True)
+class Param:
+    """One user-editable parameter of an operation."""
+
+    key: str
+    label: str
+    kind: ParamKind
+    default: Any
+    min: float | None = None
+    max: float | None = None
+    step: float | None = None
+    choices: tuple[str, ...] = ()
+    widget: WidgetKind = "auto"
+    tooltip: str = ""
+
+    def coerce(self, value: Any) -> Any:
+        """Return `value` converted to this parameter's type and clamped to its range."""
+        if self.kind == "bool":
+            return bool(value)
+        if self.kind == "choice":
+            if value not in self.choices:
+                raise ValueError(f"{self.label}: '{value}' is not one of {', '.join(self.choices)}")
+            return value
+        if self.kind in ("int", "odd_int"):
+            v = int(round(float(value)))
+            v = self._clamp(v)
+            if self.kind == "odd_int" and v % 2 == 0:
+                # Kernel sizes must be odd so the kernel has a center pixel.
+                v = v + 1 if self.max is None or v + 1 <= self.max else v - 1
+            return int(v)
+        if self.kind == "float":
+            return float(self._clamp(float(value)))
+        return value
+
+    def _clamp(self, v: float) -> float:
+        if self.min is not None:
+            v = max(self.min, v)
+        if self.max is not None:
+            v = min(self.max, v)
+        return v
+
+
+@dataclass(frozen=True)
+class Section:
+    """A group of operations in the left panel, themed after a chapter's painter."""
+
+    id: str
+    title: str
+    chapter: str
+    painter: str
+    accent: str  # hex color, e.g. "#7FB3D5"
+    group: Literal["required", "labs"]
+    tagline: str = ""
+
+
+# Painter accent colors (Decisions, 23 Nov).
+MAGRITTE = "#7FB3D5"
+CARAVAGGIO = "#C9A227"
+ESCHER = "#6C9A8B"
+MONDRIAN = "#F2C14E"
+MATISSE = "#C0392B"
+BOTTICELLI = "#E8A598"
+
+SECTIONS: tuple[Section, ...] = (
+    Section("A", "A · Basics", "Ch.1–2 · Fundamentals", "Magritte", MAGRITTE, "required"),
+    Section("B", "B · Affine Transforms", "Ch.2 · Geometric transforms", "Magritte", MAGRITTE, "required"),
+    Section("C", "C · Intensity Transformations", "Ch.3 · Intensity transformations", "Caravaggio", CARAVAGGIO, "required"),
+    Section("D", "D · Spatial Filters", "Ch.3 · Spatial filtering", "Caravaggio", CARAVAGGIO, "required"),
+    Section("E", "E · Histogram Operations", "Ch.3 · Histogram processing", "Caravaggio", CARAVAGGIO, "required"),
+    Section("F", "F · Morphological Operations", "Ch.4–5 · Thresholding & morphology", "Escher", ESCHER, "required"),
+    Section("caravaggio", "Caravaggio Lab", "Ch.3 · Light & filters", "Caravaggio", CARAVAGGIO, "labs"),
+    Section("escher", "Escher Lab", "Ch.4 · Morphology", "Escher", ESCHER, "labs"),
+    Section("mondrian", "Mondrian Lab", "Ch.5 · Segmentation", "Mondrian", MONDRIAN, "labs"),
+    Section("matisse", "Matisse Lab", "Ch.6 · Color", "Matisse", MATISSE, "labs"),
+    Section("botticelli", "Botticelli Atelier", "Art effects from course operations", "Botticelli", BOTTICELLI, "labs"),
+)
+_SECTIONS_BY_ID = {s.id: s for s in SECTIONS}
+
+
+@dataclass(frozen=True)
+class Operation:
+    """Declaration of one image operation. `fn` must be pure: fn(img, **params) -> new image."""
+
+    id: str
+    name: str
+    section: str  # a Section.id
+    chapter: str
+    formula: str  # matplotlib mathtext
+    summary: str
+    params: tuple[Param, ...]
+    fn: Callable[..., np.ndarray]
+    input_kind: InputKind = "any"
+    instant: bool = False
+    heavy: bool = False
+    curve: Callable[[np.ndarray, dict], tuple[np.ndarray, np.ndarray]] | None = None
+    kernel: Callable[[dict], np.ndarray] | None = None
+    code: Callable[[dict], str] | None = None
+    info: Callable[[np.ndarray, dict], dict] | None = None
+    tooltip: str = ""
+
+    def defaults(self) -> dict[str, Any]:
+        return {p.key: p.default for p in self.params}
+
+    def coerce(self, params: dict[str, Any] | None) -> dict[str, Any]:
+        """Fill missing parameters with defaults and validate every value."""
+        merged = self.defaults()
+        if params:
+            unknown = set(params) - set(merged)
+            if unknown:
+                raise ValueError(f"{self.name}: unknown parameter(s) {sorted(unknown)}")
+            merged.update(params)
+        return {p.key: p.coerce(merged[p.key]) for p in self.params}
+
+
+@dataclass
+class OpResult:
+    """What running an operation produced."""
+
+    image: np.ndarray
+    params: dict[str, Any]
+    ms: float
+    notes: list[str] = field(default_factory=list)
+    info: dict[str, Any] = field(default_factory=dict)
+
+
+_REGISTRY: dict[str, Operation] = {}
+
+
+def register(op: Operation) -> Operation:
+    """Add an operation to the registry. Ids must be unique and sections must exist."""
+    if op.id in _REGISTRY:
+        raise ValueError(f"Duplicate operation id: {op.id}")
+    if op.section not in _SECTIONS_BY_ID:
+        raise ValueError(f"{op.id}: unknown section '{op.section}'")
+    keys = [p.key for p in op.params]
+    if len(keys) != len(set(keys)):
+        raise ValueError(f"{op.id}: duplicate parameter keys")
+    op.coerce(None)  # defaults must be valid
+    _REGISTRY[op.id] = op
+    return op
+
+
+def get(op_id: str) -> Operation:
+    try:
+        return _REGISTRY[op_id]
+    except KeyError:
+        raise KeyError(f"Unknown operation: {op_id}") from None
+
+
+def all_ops() -> list[Operation]:
+    """All operations in registration order."""
+    return list(_REGISTRY.values())
+
+
+def by_section(section_id: str) -> list[Operation]:
+    return [op for op in _REGISTRY.values() if op.section == section_id]
+
+
+def section(section_id: str) -> Section:
+    return _SECTIONS_BY_ID[section_id]
+
+
+def run(op: Operation, img: np.ndarray, params: dict[str, Any] | None = None) -> OpResult:
+    """Validate parameters, convert the input if needed, run `op.fn` and time it.
+
+    Always returns a new uint8 image; never modifies `img`.
+    """
+    if img is None or img.size == 0:
+        raise ValueError("No image to process.")
+    clean = op.coerce(params)
+    notes: list[str] = []
+    src = img
+    if op.input_kind in ("gray", "binary"):
+        src, converted = ensure_gray(img)
+        if converted:
+            notes.append("auto-converted to grayscale")
+    t0 = time.perf_counter()
+    out = op.fn(src, **clean)
+    ms = (time.perf_counter() - t0) * 1000.0
+    out = to_uint8(out)
+    info = op.info(src, clean) if op.info else {}
+    return OpResult(image=out, params=clean, ms=ms, notes=notes, info=info)

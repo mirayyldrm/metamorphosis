@@ -1,0 +1,36 @@
+# CLAUDE.md — Metamorphosis (COMP 4360 midterm)
+
+`SPEC.md` is the single source of truth; read it before changing anything. Decisions already taken are in SPEC §7 "Decisions (Miray, 23 Nov)" — don't ask about them again.
+
+## Working mode (SPEC §0)
+- Talk to Miray in **Turkish**. Everything in the repo (code, comments, UI text, README) is **English**.
+- Pair programmer and tutor, not ghostwriter: plan a phase → wait for "ok" → build → test → screenshots → commit → Turkish summary (what/where, the image-processing idea, 1–2 likely demo questions).
+- Offer the §9 ownership functions to Miray (stub + formula docstring + failing tests first; hints, not solutions).
+- Keep `docs/STUDY_NOTES_TR.md` up to date after every phase.
+
+## Commands
+```bash
+.venv/bin/python src/main.py                         # run the app
+.venv/bin/python -m pytest                           # all tests (Qt offscreen)
+.venv/bin/python src/main.py --selftest report.txt   # headless self-test (exit 0/1)
+.venv/bin/python tools/make_screenshots.py           # checkpoint screenshots -> tests/artifacts/screens/
+.venv/bin/python tools/make_icon.py [nested|strip]   # regenerate src/assets/app.ico, app.png, splash.png
+.venv/bin/pyinstaller DIP_Midterm.spec --noconfirm --clean && ./dist/DIP_Midterm --selftest selftest_report.txt
+.venv/bin/python tools/make_build_kit.py             # DIP_Midterm_build_kit.zip for the Windows PC
+```
+Python 3.14 (Homebrew on macOS, python.org 64-bit on Windows; fallback 3.12 per SPEC §2). OpenCV is **5.x** (`opencv-contrib-python-headless`): e.g. `cv2.putText` only accepts 8-bit images.
+
+## Architecture
+- `src/core/` — no Qt. `registry.py` (Param/Section/Operation, `register`, `run`), `io.py` (unicode-safe read/write), `state.py`, `samples.py` (procedural samples, fixed seed), `utils.py`.
+- `src/ops/` — pure functions `fn(img, **params) -> new uint8 image`, one module per topic; importing a module registers its operations (`ops.load_all()`).
+- `src/app/` — Qt UI generated from the registry: `main_window.py`, `op_panel.py` (tree + param controls), `image_view.py`, `docks/theory.py`, `theme.py`, `icon.py`, `application.py`.
+- `src/selftest.py` — used to verify the frozen exe.
+
+## Conventions
+- Adding an operation = pure function + one `register(Operation(...))` + a test. Formulas are matplotlib mathtext and follow the slides.
+- Internal images: uint8, H×W (gray) or H×W×3 (BGR). Never modify the input image.
+- Flip naming follows the slides: Flip H = `cv2.flip(img, 0)` (upside-down), Flip V = `cv2.flip(img, 1)` (mirror).
+- Accent colors are for stripes/borders/fills only, never body text (contrast on the light theme).
+- Every operation call is wrapped; errors go to the status bar and the log, the app never crashes.
+- Modules stay under ~400 lines; type hints and docstrings; no dead code.
+- No dependencies beyond SPEC §2 without asking. No network, no telemetry, no copyrighted images.
