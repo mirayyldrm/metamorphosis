@@ -21,13 +21,14 @@
 Python 3.14 (Homebrew on macOS, python.org 64-bit on Windows; fallback 3.12 per SPEC §2). OpenCV is **5.x** (`opencv-contrib-python-headless`): e.g. `cv2.putText` only accepts 8-bit images.
 
 ## Architecture
-- `src/core/` — no Qt. `registry.py` (Param/Section/Operation, `register`, `run`), `io.py` (unicode-safe read/write), `state.py`, `samples.py` (procedural samples, fixed seed), `utils.py`.
-- `src/ops/` — pure functions `fn(img, **params) -> new uint8 image`, one module per topic; importing a module registers its operations (`ops.load_all()`).
-- `src/app/` — Qt UI generated from the registry: `main_window.py`, `op_panel.py` (tree + param controls), `image_view.py`, `docks/theory.py`, `theme.py`, `icon.py`, `application.py`.
+- `src/core/` — no Qt. `registry.py` (Param/Section/Operation, `register`, `run`), `state.py` (Result timeline: undo/redo/history), `io.py` (unicode-safe read/write), `samples.py` (procedural samples, fixed seed), `pipeline.py` (JSON pipelines, batch), `quality.py` (MSE/PSNR, filter shoot-out), `utils.py`.
+- `src/ops/` — pure functions `fn(img, **params) -> new uint8 image`, one module per topic; importing a module registers its operations (`ops.load_all()` fixes the order). Only `ops.load_all()` should import op modules; helpers used by the UI live in `core/`.
+- `src/app/` — Qt UI generated from the registry: `main_window.py` (widgets) + mixins `op_flow.py` (preview/apply/undo), `compare.py` (view modes), `pipeline_actions.py`, `file_actions.py`; `op_panel.py`/`op_tree.py`/`param_form.py`; `image_view.py` (zoom/pan, pixel grid, ViewSync); `worker.py` (thread pool for heavy ops); `docks/` (theory + curve/kernel plot, histogram, history, inspector); `dialogs/shootout.py`.
 - `src/selftest.py` — used to verify the frozen exe.
 
 ## Conventions
-- Adding an operation = pure function + one `register(Operation(...))` + a test. Formulas are matplotlib mathtext and follow the slides.
+- Adding an operation = pure function + one `register(Operation(...))` + a test. Formulas are matplotlib mathtext and follow the slides; `tests/test_core.py` renders every one (mathtext lacks e.g. `\bmod`, `\&`).
+- Values an op computes itself (Otsu T, preset points) use `Param(found=True)` + the same key in `info`, so the UI shows them.
 - `Operation.code` snippets must assign `result`, run as-is on `img`, and use only OpenCV **4.x** calls (the slides' version); `tests/test_code_snippets.py` enforces this. Add new `cv2` names to its allowlist only after checking they exist in 4.x.
 - Internal images: uint8, H×W (gray) or H×W×3 (BGR). Never modify the input image.
 - Flip naming follows the slides: Flip H = `cv2.flip(img, 0)` (upside-down), Flip V = `cv2.flip(img, 1)` (mirror).

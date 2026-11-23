@@ -295,3 +295,44 @@ def test_pipeline_export_and_reimport_through_the_window(window, tmp_path):
     window.load_sample("tiling")
     assert window.run_pipeline_file(path)
     assert np.array_equal(window.state.current, expected) and window.history.list.count() == 3
+
+
+def _drain(window, qapp):
+    window.runner.wait()
+    for _ in range(5):
+        qapp.processEvents()
+
+
+def test_heavy_work_runs_in_a_worker_and_stale_results_are_dropped(window, qapp):
+    window.load_sample("low_contrast")
+    window.runner.heavy_pixels = 0                       # treat everything as heavy: use the thread pool
+    gamma = R.get("intensity.gamma")
+    window.preview(gamma, {"gamma": 0.3})
+    window.preview(gamma, {"gamma": 2.0})                # the slider moved again before the first finished
+    _drain(window, qapp)
+    assert window._preview is not None and window._preview[1] == {"gamma": 2.0}
+    window.apply(gamma, {"gamma": 2.0})                  # reuses the finished preview
+    assert window.state.entries()[-1].op_id == "intensity.gamma"
+    window.apply(R.get("filters.median"), {"k": 5})      # not previewed: computed in the worker, then committed
+    _drain(window, qapp)
+    assert window.state.entries()[-1].op_id == "filters.median"
+    window.preview(gamma, {"gamma": 0.5})
+    window.cancel_preview()                              # cancelled before it finished: must not appear
+    _drain(window, qapp)
+    assert window._preview is None and not window.sb_busy.isVisible()
+
+
+def test_filter_shootout_median_wins_on_salt_and_pepper(window):
+    window.load_sample("tiling")
+    noise = R.get("lab.noise")
+    window.apply(noise, {**noise.defaults(), "kind": "Salt & pepper", "density": 10.0})
+    dialog = window.shootout_dialog()
+    scores = {name.split()[0]: p for name, _, p in dialog.results()}
+    assert scores["Median"] > scores["Mean"] + 5 and scores["Median"] > scores["Gaussian"] + 5 > scores["Input"]
+    dialog.close()
+
+
+
+def test_caravaggio_lab_order_is_stable():
+    names = [op.name for op in R.by_section("caravaggio")]
+    assert names[0] == "Log Transform" and names[-1] == "Add Noise"

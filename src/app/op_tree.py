@@ -25,6 +25,8 @@ class TreeDelegate(QStyledItemDelegate):
 
     def sizeHint(self, option, index) -> QSize:  # noqa: N802
         kind = index.data(ROLE_KIND)
+        if kind == "section" and R.section(index.data(ROLE_ID)).tagline:
+            return QSize(option.rect.width(), 46)  # title + tagline
         return QSize(option.rect.width(), {"group": 34, "section": 30}.get(kind, 26))
 
     def paint(self, p: QPainter, option, index) -> None:
@@ -52,7 +54,16 @@ class TreeDelegate(QStyledItemDelegate):
             font.setBold(True)
             p.setFont(font)
             p.setPen(QColor(c.text))
-            p.drawText(r.adjusted(20, 0, -28, 0), Qt.AlignmentFlag.AlignVCenter, sec.title)
+            if sec.tagline:  # Lab title with Miray's tagline underneath
+                p.drawText(r.adjusted(20, 5, -28, -r.height() // 2), Qt.AlignmentFlag.AlignVCenter, sec.title)
+                tag = QFont(option.font)
+                tag.setItalic(True)
+                tag.setPixelSize(11)
+                p.setFont(tag)
+                p.setPen(QColor(c.muted))
+                p.drawText(r.adjusted(20, r.height() // 2 - 2, -28, -4), Qt.AlignmentFlag.AlignVCenter, sec.tagline)
+            else:
+                p.drawText(r.adjusted(20, 0, -28, 0), Qt.AlignmentFlag.AlignVCenter, sec.title)
             if has_children:
                 p.setPen(QColor(c.muted))
                 p.drawText(r.adjusted(0, 0, -12, 0), Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignRight,

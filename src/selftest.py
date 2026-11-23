@@ -118,13 +118,19 @@ def _check_gui() -> str:
         win.apply_instant(R.get("basics.flip_v"))
         win.preview(R.get("intensity.gamma"), {"gamma": 0.5})
         win.apply(R.get("intensity.gamma"), {"gamma": 0.5})
+        win.runner.heavy_pixels = 0                      # exercise the worker thread too
+        win.preview(R.get("filters.median"), {"k": 5})
+        win.runner.wait()
+        for _ in range(5):
+            app.processEvents()
+        assert win._preview is not None, "worker thread result did not arrive"
         win.set_theme("light")
         app.processEvents()
         shot = win.grab()
         assert not shot.isNull() and shot.width() > 0
         win.close()
         settings.sync()
-    return f"Qt platform '{app.platformName()}'"
+    return f"Qt platform '{app.platformName()}', worker thread OK"
 
 
 def run_selftest(report_path: str | os.PathLike) -> int:

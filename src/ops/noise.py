@@ -53,3 +53,4 @@ register(Operation(
     fn=add_noise, code=_code,
     tooltip="Add Gaussian or salt-and-pepper noise",
 ))
+

@@ -50,6 +50,7 @@ class OperationFlowMixin:
         self.load_image(load_sample(key), f"{sample.title} (sample)", None, [])
 
     def load_image(self, img: np.ndarray, name: str, path: Path | None, notes: list[str]) -> None:
+        self.runner.cancel()
         self._preview = None
         self._save_path = None
         self.state.load(img, name, path)
@@ -70,16 +71,33 @@ class OperationFlowMixin:
             self.analysis_tabs.setCurrentWidget(self.histogram)
 
     def _run(self, op: Operation, params: dict) -> OpResult | None:
-        """Run an operation on the current Result; report errors without crashing."""
+        """Run synchronously on the current Result (pipelines); report errors without crashing."""
         if not self.state.has_image:
             self.statusBar().showMessage("Open an image first (Ctrl+O).", 5000)
             return None
         try:
             return R.run(op, self.state.current, params)
         except Exception as exc:  # any failure must leave the app usable
-            log.exception("Operation %s failed", op.id)
-            self.statusBar().showMessage(f"⚠ {op.name} failed: {exc}", 10000)
+            self._report_failure(op, exc)
             return None
+
+    def _report_failure(self, op: Operation, exc: Exception) -> None:
+        log.error("Operation %s failed: %s", op.id, exc, exc_info=exc)
+        self.statusBar().showMessage(f"⚠ {op.name} failed: {exc}", 10000)
+
+    def _submit(self, op: Operation, params: dict, on_result) -> None:
+        """Run on the current Result — in a worker thread for heavy work — then call on_result(res)."""
+        if not self.state.has_image:
+            self.statusBar().showMessage("Open an image first (Ctrl+O).", 5000)
+            return
+
+        def done(res: OpResult | None, exc: Exception | None) -> None:
+            if exc is not None:
+                self._report_failure(op, exc)
+            elif res is not None:
+                on_result(res)
+
+        self.runner.submit(op, self.state.current, params, done)
 
     def _show_run(self, op: Operation, res: OpResult) -> None:
         """Theory info/code and the threshold view on the histogram for a preview or apply."""
@@ -92,14 +110,12 @@ class OperationFlowMixin:
 
     def apply_instant(self, op: Operation) -> None:
         self.cancel_preview()
-        res = self._run(op, {})
-        if res is not None:
-            self._commit(op, res)
+        self._submit(op, {}, lambda res: self._commit(op, res))
 
     def preview(self, op: Operation, params: dict) -> None:
-        res = self._run(op, params)
-        if res is None:
-            return
+        self._submit(op, params, lambda res: self._preview_ready(op, params, res))
+
+    def _preview_ready(self, op: Operation, params: dict, res: OpResult) -> None:
         self._preview = (op, params, res)
         self._show_result()
         self.histogram.set_images(self.state.original, res.image)
@@ -109,13 +125,14 @@ class OperationFlowMixin:
     def apply(self, op: Operation, params: dict) -> None:
         if self._preview and self._preview[0] is op and self._preview[1] == params:
             res = self._preview[2]
-        else:
-            res = self._run(op, params)
-        self._preview = None
-        if res is not None:
+            self._preview = None
             self._commit(op, res)
+            return
+        self._preview = None
+        self._submit(op, params, lambda res: self._commit(op, res))
 
     def cancel_preview(self) -> None:
+        self.runner.cancel()  # a preview still being computed must not appear later
         if self._preview is not None:
             self._preview = None
             self._result_changed()
@@ -133,6 +150,7 @@ class OperationFlowMixin:
     def _history_step(self, change) -> None:
         if not self.state.has_image:
             return
+        self.runner.cancel()
         self._preview = None
         self.op_panel.set_image_loaded(True)  # drops a pending preview in the panel
         if change():

@@ -44,3 +44,18 @@ def quality_text(reference: np.ndarray | None, img: np.ndarray | None) -> str:
     if m == 0:
         return "identical to Original"
     return f"PSNR {psnr(*pair):.1f} dB · MSE {m:.1f}"
+
+
+def filter_shootout(img: np.ndarray, reference: np.ndarray | None, k: int = 5) -> list[tuple[str, np.ndarray, float | None]]:
+    """Mean vs Gaussian vs median at the same k on `img`, each with its PSNR against `reference`.
+
+    Shows why the median filter wins on salt-and-pepper noise (Ch.3 order statistics).
+    Lives in core (not ops) so importing it never registers operations out of order.
+    """
+    candidates = [("Input", img), (f"Mean {k}×{k}", cv2.blur(img, (k, k))),
+                  (f"Gaussian {k}×{k}", cv2.GaussianBlur(img, (k, k), 0)), (f"Median {k}×{k}", cv2.medianBlur(img, k))]
+    out = []
+    for name, result in candidates:
+        pair = comparable(reference, result) if reference is not None else None
+        out.append((name, result, psnr(*pair) if pair is not None else None))
+    return out

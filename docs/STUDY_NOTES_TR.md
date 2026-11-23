@@ -21,6 +21,8 @@ src/
 │   ├── state.py       Original + Result zaman çizelgesi (undo/redo/history)
 │   ├── io.py          Türkçe karakterli yollarda güvenli okuma/yazma
 │   ├── samples.py     kodla üretilen 7 örnek görüntü (sabit seed)
+│   ├── pipeline.py    History adımları → JSON, başka görüntüye / klasöre uygulama
+│   ├── quality.py     MSE, PSNR, filtre karşılaştırması (shoot-out)
 │   └── utils.py       ensure_gray, is_binary, to_uint8, describe, pixel_text
 ├── ops/               saf işlemler: fn(img, **params) -> yeni görüntü
 │   ├── basics.py      A · Basics
@@ -28,14 +30,20 @@ src/
 │   ├── intensity.py   C · Negative, Gamma, Contrast Stretching
 │   ├── filters.py     D · Mean, Gaussian, Median, Laplacian, Sobel
 │   ├── histogram.py   E · histogram, istatistik, Equalization
-│   └── morphology.py  F · Threshold, Erode, Dilate, Open, Close
+│   ├── morphology.py  F · Threshold, Erode, Dilate, Open, Close
+│   ├── caravaggio.py  Caravaggio Lab: log, dilimleme, bit düzlemleri, quantization, unsharp
+│   └── noise.py       Caravaggio Lab: gürültü ekleme
 └── app/               Qt arayüzü — registry'den otomatik üretilir
     ├── main_window.py pencere, menüler, araç çubuğu, dock'lar
     ├── op_flow.py     önizle / uygula / undo / redo / history akışı
     ├── op_panel.py    sol panel: ağaç + parametre formu
     ├── param_form.py  Param'lardan slider, spin box, combo üretir
-    ├── image_view.py  zoom/pan görünümü + ViewSync (ortak ölçek)
-    └── docks/         histogram, history, theory
+    ├── image_view.py  zoom/pan görünümü, piksel ızgarası + ViewSync (ortak ölçek)
+    ├── compare.py     Side by side / Split (wipe) / Difference görünümleri
+    ├── worker.py      ağır işlemler için arka plan iş parçacığı
+    ├── pipeline_actions.py  File → Pipeline menüsü
+    ├── dialogs/       Filter Shoot-out penceresi
+    └── docks/         histogram, history, theory (+ eğri/çekirdek grafiği), inspector
 ```
 
 **Registry fikri.** Her işlem tek bir yerde, bir `Operation` olarak tanımlanır. Tanımda şunlar bulunur: ad, bölüm, formül (mathtext), açıklama, parametreler (`Param`), saf fonksiyon (`fn`), eşdeğer kod (`code`) ve çalıştıktan sonra gösterilecek bilgiler (`info`: affine matrisi, Otsu'nun T'si…). Arayüz geri kalan her şeyi buradan üretir. Yeni işlem eklemek üç şey demek: saf fonksiyon, bir `register(...)` çağrısı ve bir test.
@@ -68,6 +76,17 @@ Girdi görüntüsü **asla değiştirilmez**.
 
 **Canlı önizleme.** Parametreli işlemlerde slider oynadıkça sonuç ~100 ms gecikmeyle (debounce) **hep aynı taban görüntüden** (o anki Result) yeniden hesaplanır; etkiler üst üste binmez. **Apply** sonucu yeni bir adım olarak kaydeder, **Cancel** önizlemeyi atar.
 
+### "Bulunan" değerler (Phase 1 düzeltmesi)
+- Bazı parametreleri işlemin kendisi hesaplar: Otsu ve Iterative'in T'si, kontrast germe presetlerinin r1/s1/r2/s2 noktaları. Bu parametreler `found=True` diye işaretli.
+- Parametre devre dışıyken (ör. yöntem Otsu iken T), uygulama bulunan değeri kutuya yazar ve etikete "found 141" ekler. Iterative'de iterasyon sayısı da yazılır.
+- Durum satırı ve History de bulunan değeri gösterir. Böylece histogramdaki T çizgisi ile kutudaki sayı hiçbir zaman çelişmez.
+- Threshold'un formülü seçilen yönteme göre değişir (`formula_for`).
+
+### Ağır işler arka planda (`app/worker.py`)
+- Küçük görüntülerde işlem anında ve aynı iş parçacığında çalışır; kod basit kalır.
+- Görüntü ~4 MP'den büyükse işlem `QThreadPool`'daki bir işçide çalışır; durum çubuğunda "çalışıyor" çubuğu döner, arayüz donmaz.
+- **Nesil sayacı (generation):** her yeni istek sayacı bir artırır. Slider tekrar oynadığında eski önizlemenin sonucu gelirse, numarası eski olduğu için atılır. Yeni görüntü açmak, undo/redo ve Cancel de bekleyen işleri geçersiz kılar.
+
 ### Dock'lar
 - **Histogram:** aktif paneli izler; Original'a tıklarsan Original'ın, Result'a tıklarsan Result'ın histogramı görünür (PDF'teki "Show histogram of current panel").
   - Y ekseni "% of pixels". Gri görüntüde tek eğri, renklide B/G/R eğrileri çizilir.
@@ -75,7 +94,13 @@ Girdi görüntüsü **asla değiştirilmez**.
   - Alt satırda min, max, ortalama, standart sapma ve entropi var. Entropi: $H = -\sum p \log_2 p$ (bit).
   - **Eşitleme** seçilince Original + Result parlaklık histogramlarına ve CDF'ye geçer.
   - **Threshold** önizlenirken, eşiklenen gri girdinin histogramını T çizgisiyle gösterir. Sonucun histogramı sadece 0 ve 255'te iki çubuktan ibaret olurdu.
+- **Pixel Inspector:** imlecin altındaki pikselin iki paneldeki değeri ve çevresindeki 5×5 komşuluk; hücreler kendi gri tonlarıyla boyanır. Kanal seçilebilir: Intensity (renklide luminance), R, G, B.
 - **Theory:** bölüm, formül, açıklama, parametreler ve "LAST RUN" kutusu (affine matrisi M ve 3×3 hâli, Otsu/iteratif T ve iterasyon sayısı, kontrast germede kullanılan noktalar). **Show code** bu gerçek değerlerle üretilen OpenCV kodunu gösterir.
+- **Theory grafiği** (sağ üst):
+  - **Nokta işlemlerinde** canlı s = T(r) eğrisi; kesikli çizgi özdeşlik (s = r). Kontrast germede iki nokta sürüklenebilir; sürükleyince preset Manual'a geçer.
+  - **Filtrelerde** çekirdek ızgarası, değerleriyle. Yumuşatma çekirdeklerinin toplamı 1'dir, ortalama parlaklık korunur. Türev çekirdeklerinin (Laplacian, Sobel) toplamı 0'dır, düz bölgede sonuç 0 olur.
+  - **Median'da** sadece pencere gösterilir: ağırlığı yoktur.
+  - **Morfolojide** yapısal eleman B (1 = B'nin parçası).
 - **History:** tüm adımlar; mevcut adım kalın, redo kısmı soluk.
 
 ### Görüntü = sayı matrisi (Ch.1)
@@ -93,6 +118,27 @@ Girdi görüntüsü **asla değiştirilmez**.
 - Original ve Result panelleri her zaman eşit genişlikte (50/50). **Sync Zoom & Pan** varsayılan olarak açık.
 - Senkron açıkken "Fit" **tek bir ortak ölçek** kullanır: iki panelin sığdırma ölçeklerinden küçük olanı. Böylece aynı görüntü iki panelde birebir aynı boyutta görünür; bir panelde zoom ya da pan yapınca diğeri aynı piksel merkezine gider (`image_view.ViewSync`).
 - **Neden önemli?** Ölçekler farklıysa göz, büyük görünen görüntüyü "daha keskin" ya da "daha parlak" algılayabilir. Rotation ya da Scale sonrası Result büyüse bile pikseller iki panelde aynı boyutta kalır.
+
+### Karşılaştırma modları (`app/compare.py`)
+- **Side by side:** iki panel yan yana (varsayılan).
+- **Split (wipe):** tek panel. Kaydırıcının solunda Original, sağında Result; aradaki çizgiyi kaydırarak aynı bölgeyi önce/sonra görürsün.
+- **Difference |O − R|:** `cv2.absdiff` ile piksel piksel mutlak fark (Ch.2 görüntü çıkarma). Değişmeyen yerler siyah, işlemin dokunduğu yerler parlak.
+- **Piksel ızgarası:** 16× zoom'dan itibaren piksel sınırları, 32×'ten itibaren her pikselin değeri çizilir. Gri görüntüde tek sayı, renklide R, G, B alt alta. Ch.1'deki "görüntü bir sayı matrisidir" fikri gözle görülür.
+- **PSNR / MSE:** durum çubuğunda Result, Original ile karşılaştırılır (boyutlar aynıysa).
+  - $MSE = \frac{1}{N}\sum (O - R)^2$
+  - $PSNR = 10\log_{10}(255^2 / MSE)$ dB
+  - Yüksek PSNR, Original'a daha yakın demek; aynı görüntüde sonsuzdur.
+
+### Pipeline'lar (`core/pipeline.py`)
+- Pipeline, History'deki son Reset'ten sonraki adımların listesidir: her adım bir işlem adı ve parametreleri.
+- **Export** bunu JSON olarak kaydeder:
+
+  ```json
+  {"format": "metamorphosis-pipeline", "version": 1, "steps": [{"op": "intensity.gamma", "params": {"gamma": 0.5}}]}
+  ```
+- **Import** dosyayı doğrular (bilinmeyen işlem ya da hatalı parametre adım numarasıyla raporlanır) ve adımları mevcut Result'a uygular; her adım History'ye ayrı girer.
+- **Apply to Another Image** başka bir görüntü açıp aynı adımları tekrar oynatır.
+- **Batch** bir klasördeki bütün görüntülere uygular ve sonuçları aynı adlarla başka bir klasöre yazar.
 
 ### Logaritmik slider (γ, Scale)
 - γ **çarpımsal** bir parametre: γ = 0.5 ile γ = 2 birbirinin tersi gibi etki eder. Doğrusal bir slider'da 0.1–1 aralığı (bütün aydınlatma tarafı) çubuğun ilk ~%18'ine sıkışıyordu.
@@ -197,7 +243,9 @@ Doğrusal filtreler bir çekirdeği (kernel) görüntü üzerinde kaydırır ve 
 **Threshold (binary):** $g = 255$ eğer $f > T$, aksi hâlde 0. Gri giriş ister; renkli görüntü otomatik griye çevrilir.
 - **Manual:** sabit T (0–255, varsayılan 128).
 - **Iterative (Ch.5):** T = (μ1 + μ2)/2 tekrarı (§3.2). T ve iterasyon sayısı Theory'de görünür.
-- **Otsu:** iki sınıfı en iyi ayıran T'yi (sınıflar arası varyansı en büyük yapan) seçer.
+- **Otsu:** bütün T'leri dener ve iki sınıfı en iyi ayıranı seçer: $T^* = \arg\max_T \sigma_B^2(T)$, $\sigma_B^2 = P_1 P_2 (\mu_1 - \mu_2)^2$.
+  - $P_1, P_2$: sınıflardaki piksel oranları; $\mu_1, \mu_2$: sınıfların ortalamaları.
+  - Sınıflar hem kalabalık hem birbirinden uzaksa $\sigma_B^2$ büyüktür.
 - **Invert:** nesne arka plandan koyuysa siyah-beyazı değiştirir (`THRESH_BINARY_INV` gibi).
 - T, histogramda dikey çizgi olarak görünür.
 - **Uneven light örneği:** tek bir global T, aydınlatması eşit olmayan bir sayfada başarısız olur. Bu, Mondrian Lab'deki adaptive thresholding'e iyi bir giriş.
@@ -214,6 +262,28 @@ Doğrusal filtreler bir çekirdeği (kernel) görüntü üzerinde kaydırır ve 
 | Close | $A \bullet B = (A \oplus B) \ominus B$ | Küçük delikleri doldurur, dar boşlukları birleştirir. |
 
 **Idempotent:** Open ya da Close'u ikinci kez uygulamak hiçbir şeyi değiştirmez (testlerde var). Morfolojiye ikili olmayan bir görüntü gelirse durum çubuğu "önce threshold uygula" der.
+
+### Caravaggio Lab (Ch.2–3 ekstraları) — *"Reveal what the shadows hide."*
+
+`src/ops/caravaggio.py` ve `src/ops/noise.py`. Nokta işlemleri burada da LUT ile yapılıyor ve hepsinin T(r) eğrisi Theory'de canlı görünüyor.
+
+| İşlem | Formül | Parametreler | Etki |
+|---|---|---|---|
+| Log Transform | $s = c\log(1+r)$, $c = 255/\log(1 + r_{max})$ | — | Koyu değerleri açar, parlakları sıkıştırır: gölgedeki ayrıntı görünür. En parlak piksel 255'te kalır. |
+| Intensity-Level Slicing | [A, B] içinde $s = L_h$; dışında 0 ya da r | A, B, mod, seviye | Bir yoğunluk aralığını öne çıkarır. Binary modu slayttaki ilk fonksiyon, Retain background ikincisi. |
+| Bit-Plane Slicing | $r = \sum_{k=0}^{7} b_k 2^k$ | Single plane (k), All 8 planes (ızgara), Reconstruct (ilk n düzlem) | Üst düzlemler şekli taşır, alt düzlemler gürültü gibidir. |
+| Quantization (Ch.2) | $s = \lfloor r/\Delta \rfloor \cdot \Delta$, $\Delta = 2^{8-b}$ | b = 1–8 bit | 2^b seviye kalır. Az seviyede yumuşak geçişler bantlara bölünür (false contouring). Eğri bir merdiven. |
+| Unsharp / High-Boost | $g = f + k(f - \bar f)$ | k (miktar), bulanıklık k×k, σ | Bulanık kopyayı çıkarınca kenarlar kalır (maske); geri eklemek kenarları vurgular. k = 1 unsharp masking, k > 1 high-boost. |
+| Add Noise | $g = f + \eta$ | Gaussian σ / tuz-biber yoğunluğu, seed | Filtreleri denemek için gürültü. Seed sabit, böylece önizleme titremez ve aynı gürültü tekrar üretilebilir. |
+
+**Bit düzlemi = quantization bağlantısı.** İlk n düzlemi tutmak (`img & 0b11110000`), görüntüyü n bit'e quantize etmekle aynı şey. İki işlem de aynı merdiven eğrisini çizer.
+
+**Unsharp masking tek bir çekirdektir.** $f + k(f - G*f) = ((1+k)\delta - k\,G) * f$. Yani keskinleştirme de doğrusal bir filtre: merkezi büyük ve pozitif, çevresi negatif. Theory'deki ızgara bu eşdeğer çekirdeği gösterir; toplamı 1, bu yüzden ortalama parlaklık değişmez.
+
+**Gaussian ve tuz-biber gürültüsü.**
+- Gaussian gürültü her pikseli biraz oynatır; mean ve Gaussian filtreleri bunu ortalamayla azaltır.
+- Tuz-biber gürültüsü birkaç pikseli tamamen 0 ya da 255 yapar. Ortalama bu aşırı değeri komşularına yayar; **median** ise onu tamamen atar.
+- **Tools → Filter Shoot-out** üçünü aynı k ile yan yana koyar ve her birinin Original'a göre PSNR'ını yazar. Örnek (tiling, %10 tuz-biber, k = 5): girdi 14.4 dB, mean 23.1 dB, Gaussian 23.1 dB, **median 33.1 dB**.
 
 ---
 
@@ -386,3 +456,14 @@ Seviyeler artık aralığa yayıldı; en çok bulunan seviye (50) aralığın or
 16. **"Otsu neden yazı örneğinde başarısız?"** — Aydınlatma eşit değil. Sağ alt köşedeki "beyaz" kâğıt yaklaşık 70 seviyesinde, yani Otsu'nun bulduğu T'nin (~141) çok altında, bu yüzden siyah çıkıyor. Tek bir global T hem aydınlık hem karanlık bölgeyi ayıramaz; bölgesel (adaptive) eşik ya da önce top-hat ile aydınlatmayı düzeltmek gerekir.
 17. **"Opening ile closing farkı?"** — Opening önce aşındırır, sonra genişletir: küçük beyaz noktaları siler. Closing önce genişletir, sonra aşındırır: küçük siyah delikleri doldurur. İkisi de idempotent.
 18. **"Yapısal elemanın şekli neyi değiştirir?"** — Sonuç, B'nin şekline benzer. Disk köşeleri yuvarlar, kare köşeleri korur, yatay çizgi sadece yatay yönde etki eder (ör. yatay boşlukları kapatır).
+
+**Phase 2 araçları ve Caravaggio Lab**
+
+19. **"Log dönüşümünde c neden 255 / log(1 + r_max)?"** — En parlak piksel tam 255'e gitsin, çıktı aralığı taşmasın ve boşa gitmesin diye.
+20. **"Bit düzlemlerinden hangisi daha önemli?"** — Üst düzlemler (7, 6, 5): değerin büyük kısmını taşırlar ve şekli gösterirler. Alt düzlemler gürültü gibidir; atılınca görüntü neredeyse aynı kalır. Bu yüzden ilk n düzlemi tutmak, n bit quantization'la aynı.
+21. **"Quantization'da bantlar neden oluşuyor?"** — 2^b seviyeye inince komşu değerler aynı basamağa düşer. Yumuşak bir geçiş, merdivenin basamakları kadar düz bölgeye bölünür (false contouring).
+22. **"Unsharp masking doğrusal mı?"** — Evet. $f + k(f - G*f) = ((1+k)\delta - kG) * f$, tek bir çekirdek; Theory'de bu çekirdek görünüyor.
+23. **"PSNR neyi ölçer?"** — Original'a ne kadar yakın olduğunu: $10\log_{10}(255^2/MSE)$. Fark küçüldükçe PSNR büyür; aynı görüntüde sonsuzdur.
+24. **"Çekirdeklerin toplamı neden bazen 1, bazen 0?"** — Yumuşatma (mean, Gaussian) ağırlıklı ortalamadır, toplam 1 parlaklığı korur. Türev çekirdeklerinde (Laplacian, Sobel) toplam 0'dır, böylece düz bölgede cevap 0 olur.
+25. **"Arayüz büyük görüntüde neden donmuyor?"** — 4 MP üstü işler arka plandaki bir iş parçacığında çalışıyor. Nesil sayacı, slider tekrar oynayınca gelen eski sonuçları atıyor.
+26. **"Pipeline dosyası ne içeriyor?"** — İşlem adları ve parametreleri (JSON). Görüntü içermiyor; aynı adımlar başka görüntülere ya da bir klasördeki bütün görüntülere uygulanabiliyor.

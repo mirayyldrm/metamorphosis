@@ -8,19 +8,21 @@ from pathlib import Path
 import cv2
 from PySide6.QtCore import QLocale, QSettings, Qt
 from PySide6.QtGui import QAction, QActionGroup, QKeySequence, QPixmap, QShortcut
-from PySide6.QtWidgets import (QApplication, QComboBox, QDockWidget, QHBoxLayout, QLabel, QMainWindow, QMenu, QMessageBox, QSizePolicy,
+from PySide6.QtWidgets import (QApplication, QComboBox, QDockWidget, QHBoxLayout, QLabel, QProgressBar, QMainWindow, QMenu, QMessageBox, QSizePolicy,
                                QTabWidget, QWidget)
 
 from app import theme
 from app.docks.theory import TheoryPanel
 from app.empty_state import empty_state, result_placeholder
 from app.docks.histogram import HistogramPanel
+from app.dialogs.shootout import ShootoutDialog
 from app.docks.history import HistoryPanel
 from app.docks.inspector import InspectorPanel
 from app.compare import VIEW_MODES, CompareMixin
 from app.file_actions import FileActionsMixin
 from app.op_flow import OperationFlowMixin
 from app.pipeline_actions import PipelineActionsMixin
+from app.worker import OpRunner
 from app.icon import app_icon, draw_strip
 from app.image_view import ImagePanel, ViewSync
 from app.op_panel import OperationPanel
@@ -40,6 +42,7 @@ class MainWindow(CompareMixin, PipelineActionsMixin, OperationFlowMixin, FileAct
         QLocale.setDefault(locale)  # "0.50", not the system's "0,50"
         self.settings = settings or QSettings()
         self.state = ImageState()
+        self.runner = OpRunner(self)
         self._preview: tuple[Operation, dict, OpResult] | None = None
         self._save_path: Path | None = None
         self.colors = theme.THEMES.get(str(self.settings.value("theme", "dark")), theme.DARK)
@@ -213,6 +216,10 @@ class MainWindow(CompareMixin, PipelineActionsMixin, OperationFlowMixin, FileAct
         dm = m.addMenu("Docks")
         for d in (self.dock_analysis, self.dock_lesson):
             dm.addAction(d.toggleViewAction())
+        m = mb.addMenu("&Tools")
+        self.act_shootout = m.addAction("Filter Shoot-out (mean vs Gaussian vs median)…", self.show_shootout)
+        self.act_shootout.setToolTip("Compare the three smoothing filters on the current Result, with PSNR")
+        m.setToolTipsVisible(True)
         m = mb.addMenu("&Help")
         m.addAction(self.act_about)
 
@@ -245,6 +252,12 @@ class MainWindow(CompareMixin, PipelineActionsMixin, OperationFlowMixin, FileAct
         self.sb_cursor = QLabel("")
         self.sb_zoom = QLabel("")
         self.sb_last = QLabel("")
+        self.sb_busy = QProgressBar()
+        self.sb_busy.setRange(0, 0)  # indeterminate: "working…"
+        self.sb_busy.setFixedWidth(90)
+        self.sb_busy.setVisible(False)
+        self.runner.busyChanged.connect(self.sb_busy.setVisible)
+        sb.addPermanentWidget(self.sb_busy)
         self.sb_quality = QLabel("")
         self.sb_quality.setToolTip("Result compared with the Original (same size only)")
         for w in (self.sb_size, self.sb_cursor, self.sb_zoom, self.sb_quality, self.sb_last):
@@ -290,6 +303,17 @@ class MainWindow(CompareMixin, PipelineActionsMixin, OperationFlowMixin, FileAct
     def _update_theme_button(self) -> None:
         if hasattr(self, "act_toggle_theme"):
             self.act_toggle_theme.setText("☀  Light" if self.colors.key == "dark" else "☾  Dark")
+
+    def shootout_dialog(self) -> ShootoutDialog | None:
+        if not self.state.has_image:
+            QMessageBox.information(self, "Open an image first", "The shoot-out filters the current Result.")
+            return None
+        return ShootoutDialog(self.shown_result(), self.state.original, self.colors, self)
+
+    def show_shootout(self) -> None:
+        dialog = self.shootout_dialog()
+        if dialog is not None:
+            dialog.exec()
 
     def about_box(self) -> QMessageBox:
         """The About dialog (built separately so tests and screenshots can show it non-modally)."""

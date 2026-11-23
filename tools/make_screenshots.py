@@ -17,7 +17,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from PySide6.QtCore import QRect, QSettings, Qt  # noqa: E402
+from PySide6.QtCore import QPointF, QRect, QSettings, Qt  # noqa: E402
 from PySide6.QtGui import QColor, QFont, QImage, QPainter  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
@@ -150,6 +150,79 @@ def phase1(out: Path) -> None:
         win.close()
 
 
+def phase2(out: Path) -> None:
+    """Phase 2 checkpoint scenes (Tier 1 tools and Caravaggio Lab)."""
+    def shot(name: str, win: MainWindow) -> None:
+        settle_keep(win)
+        win.grab().save(str(out / name))
+        win.close()
+
+    win = make_window("dark", (1440, 900))
+    scene(win, "low_contrast", [("intensity.stretch", {})])
+    win.theory._handle_moved(1, 150, 230)            # drag the second point on the curve
+    win.op_panel._debounce.timeout.emit()
+    shot("p2_01_stretch_drag.png", win)
+
+    for name, sample, steps in (
+            ("p2_02_bitplanes_grid.png", "text", [("lab.bitplanes", {"mode": "All 8 planes (grid)"})]),
+            ("p2_03_quantization.png", "low_contrast", [("lab.quantize", {"bits": 3})]),
+            ("p2_04_laplacian_kernel.png", "text", [("filters.laplacian", {"ksize": "3",
+                                                                          "mode": "Sharpened  g = f − c∇²f"})])):
+        win = make_window("dark", (1440, 900))
+        scene(win, sample, steps)
+        shot(name, win)
+
+    win = make_window("dark", (1440, 900))
+    scene(win, "discs", [("lab.unsharp", {"amount": 3.0, "k": 9})])
+    win.set_view_mode("Split (wipe)")
+    win.result_panel.split_slider.setValue(40)
+    shot("p2_05_split_wipe_highboost.png", win)
+
+    win = make_window("dark", (1440, 900))
+    scene(win, "checker", [("lab.noise", {"kind": "Salt & pepper", "density": 8.0}), ("filters.median", {"k": 3})])
+    win.set_view_mode("Difference |O − R|")
+    shot("p2_06_difference_after_median.png", win)
+
+    win = make_window("dark", (1440, 900))
+    scene(win, "wheel", [("intensity.gamma", {"gamma": 0.6})])
+    win.cancel_preview()
+    for v in (win.original_panel.view, win.result_panel.view):
+        v.set_view(36.0, QPointF(300, 200))
+    win.analysis_tabs.setCurrentWidget(win.inspector)
+    win._hovered(300, 200)
+    win.grab().save(str(out / "p2_07_pixel_grid_inspector.png"))
+    win.close()
+
+    win = make_window("dark", (1440, 900))
+    win.load_sample("tiling")  # a clean reference: the checkerboard sample already contains noise
+    noise = R.get("lab.noise")
+    win.apply(noise, {**noise.defaults(), "kind": "Salt & pepper", "density": 10.0})
+    dialog = win.shootout_dialog()
+    dialog.show()
+    QApplication.processEvents()
+    dialog.grab().save(str(out / "p2_08_filter_shootout.png"))
+    dialog.close()
+    win.close()
+
+    win = make_window("light", (1440, 900))
+    scene(win, "text", [("morph.threshold", {"method": "Iterative (Ch.5)"})])
+    shot("p2_09_light_threshold_found.png", win)
+
+    win = make_window("dark", (1440, 900))
+    win.load_sample("low_contrast")
+    win.op_panel.select_op(R.get("lab.log"))
+    QApplication.processEvents()
+    compose([(win.op_panel.grab().toImage(), "Caravaggio Lab with its tagline")], theme.DARK.bg, theme.DARK.text,
+            cols=1).save(str(out / "p2_10_tree_tagline.png"))
+    win.close()
+
+
+def settle_keep(win: MainWindow) -> None:
+    """Process events without re-fitting (keeps a zoom or wipe set by the scene)."""
+    for _ in range(3):
+        QApplication.processEvents()
+
+
 def main() -> int:
     out = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "tests" / "artifacts" / "screens"
     out.mkdir(parents=True, exist_ok=True)
@@ -193,6 +266,7 @@ def main() -> int:
     about.close()
     win.close()
     phase1(out)
+    phase2(out)
     print(f"Screenshots written to {out}")
     return 0
 
