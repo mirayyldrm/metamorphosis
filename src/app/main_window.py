@@ -16,7 +16,7 @@ from app.docks.theory import TheoryPanel
 from app.empty_state import empty_state, result_placeholder
 from app.docks.histogram import HistogramPanel
 from app.dialogs.shootout import ShootoutDialog
-from app.dialogs.webcam import WebcamDialog, open_camera
+from app.dialogs.webcam import CAMERA_HELP, WebcamDialog, open_camera
 from app.docks.history import HistoryPanel
 from app.docks.inspector import InspectorPanel
 from app.compare import VIEW_MODES, CompareMixin
@@ -336,7 +336,8 @@ class MainWindow(CompareMixin, PipelineActionsMixin, OperationFlowMixin, FileAct
         if capture is None:
             self.act_webcam.setEnabled(False)
             self.act_webcam.setText("Webcam Live Mode (no camera found)")
-            QMessageBox.information(self, "No camera", "No camera could be opened, so live mode is disabled.")
+            QMessageBox.warning(self, "Camera not available",
+                                "No camera could be opened, so live mode is disabled for now.\n\n" + CAMERA_HELP)
             return None
         dialog = WebcamDialog(capture, lambda: (self.op_panel._op, self.op_panel.params()),
                               lambda frame: self.load_image(frame, "Webcam snapshot", None, []), self)

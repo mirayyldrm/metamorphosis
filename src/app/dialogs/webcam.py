@@ -13,7 +13,7 @@ import cv2
 import numpy as np
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QPixmap
-from PySide6.QtWidgets import QDialog, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QDialog, QHBoxLayout, QLabel, QMessageBox, QPushButton, QVBoxLayout, QWidget
 
 from app.image_view import to_qimage
 from core import registry as R
@@ -21,6 +21,14 @@ from core.registry import Operation
 
 MAX_WIDTH = 640  # frames are scaled down so every operation keeps up with the stream
 VIEW_W, VIEW_H = 480, 360
+MAX_FAILED_READS = 30  # ~1 s without a frame: the camera is blocked or busy
+
+CAMERA_HELP = (
+    "If a camera is connected, Windows may be blocking it:\n"
+    "  1. Open Settings → Privacy & security → Camera.\n"
+    "  2. Turn on \"Camera access\" and \"Let desktop apps access your camera\".\n"
+    "  3. Close other apps that use the camera (Teams, Zoom, the Camera app).\n"
+    "Then restart Metamorphosis and try again.")
 
 
 def open_camera(index: int = 0):
@@ -40,6 +48,7 @@ class WebcamDialog(QDialog):
         self.setWindowTitle("Webcam live mode")
         self.capture, self._current_op, self._on_snapshot = capture, current_op, on_snapshot
         self.frame: np.ndarray | None = None
+        self._failed_reads = 0
         self.camera_view, self.result_view = QLabel(), QLabel()
         for v in (self.camera_view, self.result_view):
             v.setFixedSize(VIEW_W, VIEW_H)
@@ -75,8 +84,15 @@ class WebcamDialog(QDialog):
     def tick(self) -> None:
         ok, frame = self.capture.read()
         if not ok or frame is None:
-            self.status.setText("No frame from the camera.")
+            self._failed_reads += 1
+            self.status.setText("Waiting for the camera…")
+            if self._failed_reads >= MAX_FAILED_READS:  # opened, but no pictures: blocked or in use
+                self.timer.stop()
+                self.status.setText("The camera sends no pictures.")
+                QMessageBox.warning(self, "Camera not available",
+                                    "The camera opened but sends no pictures.\n\n" + CAMERA_HELP)
             return
+        self._failed_reads = 0
         h, w = frame.shape[:2]
         if w > MAX_WIDTH:
             frame = cv2.resize(frame, (MAX_WIDTH, round(h * MAX_WIDTH / w)), interpolation=cv2.INTER_AREA)

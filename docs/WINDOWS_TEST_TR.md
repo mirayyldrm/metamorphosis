@@ -118,11 +118,19 @@ Exe'yi iki yoldan biriyle al:
 - [ ] Aynı dosyayı **Open** ile ve **sürükle-bırak** ile tekrar aç → açılır.
 - [ ] `.jpg` olarak kaydet → kalite sorulur (1–100).
 
-## 10. Webcam (1 dk)
+## 10. Gerçek kamera (2 dk) — ayrı test
 
-- [ ] **Tools → Webcam Live Mode:**
-  - Kamera varsa: solda kamera, sağda seçili işlemin canlı sonucu (ör. Negative ya da Canny). **Snapshot → Original** kareyi ana pencereye alır.
-  - Kamera yoksa: "No camera" mesajı; menü öğesi "(no camera found)" olur ve devre dışı kalır.
+Otomatik testler webcam'i yalnızca **sahte bir kamerayla** denedi. Gerçek kamerayı ve Windows'un izin ayarını sadece bu adım doğrular.
+
+- [ ] **Kamera varsa:**
+  - Main pencerede **Edge Detectors** (Canny) seçiliyken **Tools → Webcam Live Mode**.
+  - Solda kamera görüntüsü, sağda canlı Canny kenarları; alt satırda "Edge Detectors · … ms per frame".
+  - Main penceredeki parametreyi değiştir (ör. T1) → sağdaki görüntü anında değişir.
+  - **Snapshot → Original** → kare ana pencereye "Webcam snapshot" olarak gelir. Close → kamera ışığı söner.
+- [ ] **Windows izni kapalıysa** (Ayarlar → Gizlilik ve güvenlik → Kamera → "Masaüstü uygulamalarının kameraya erişmesine izin ver" kapalı):
+  - **"Camera not available"** mesajı çıkar ve bu ayarın yerini adım adım söyler. Uygulama kapanmaz.
+  - Ayarı aç, uygulamayı yeniden başlat → canlı mod çalışır.
+- [ ] **Kamera hiç yoksa:** mesaj çıkar, menü öğesi "Webcam Live Mode (no camera found)" olur ve devre dışı kalır.
 
 ## 11. Dayanıklılık (1 dk)
 

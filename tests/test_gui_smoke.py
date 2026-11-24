@@ -406,8 +406,10 @@ def test_webcam_is_disabled_without_a_camera(window, monkeypatch):
     import app.main_window as mw
     from PySide6.QtWidgets import QMessageBox
     monkeypatch.setattr(mw, "open_camera", lambda: None)
-    monkeypatch.setattr(QMessageBox, "information", lambda *a, **k: None)
+    shown = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda *a, **k: shown.append(a[2]))
     assert window.open_webcam() is None and not window.act_webcam.isEnabled()
+    assert "Privacy & security" in shown[0]                       # tells the user where to look
 
 
 LONG_FORMULA_OPS = ["escher.components", "mondrian.watershed", "mondrian.region", "matisse.hue", "matisse.channels",
@@ -468,3 +470,50 @@ def test_applying_another_op_than_the_selected_one_is_safe(window, tmp_path):
     path.write_text(P.to_json([P.Step("morph.threshold", {"method": "Otsu", "T": 128, "invert": False})]))
     assert window.run_pipeline_file(path)
     assert window.state.entries()[-1].op_id == "morph.threshold" and window.theory._op.id == "intensity.gamma"
+
+
+
+class BlockedCamera(FakeCamera):
+    """Opens, but never delivers a frame (what a privacy block looks like)."""
+
+    def read(self):
+        return False, None
+
+
+def test_webcam_that_sends_no_frames_stops_with_a_clear_message(window, monkeypatch):
+    from PySide6.QtWidgets import QMessageBox
+    from app.dialogs.webcam import MAX_FAILED_READS
+    shown = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda *a, **k: shown.append(a[2]))
+    dialog = window.open_webcam(BlockedCamera())
+    for _ in range(MAX_FAILED_READS):
+        dialog.tick()
+    assert not dialog.timer.isActive() and "no pictures" in shown[0] and "Camera access" in shown[0]
+    dialog.close()
+
+
+def test_only_the_chosen_modes_parameters_are_visible(window):
+    window.load_sample("discs")
+    window.op_panel.select_op(R.get("mondrian.hough"))
+    form = window.op_panel._form
+    form.set_values({"mode": "Circles"})
+    assert form.sliders["votes"].isHidden() and not form.sliders["min_r"].isHidden()
+    form.set_values({"mode": "Lines"})
+    assert not form.sliders["votes"].isHidden() and form.sliders["min_r"].isHidden()
+    window.op_panel.select_op(R.get("lab.bitplanes"))
+    form = window.op_panel._form
+    assert not form.sliders["plane"].isHidden() and form.sliders["top"].isHidden()     # Single plane
+    form.set_values({"mode": "All 8 planes (grid)"})
+    assert form.sliders["plane"].isHidden() and form.sliders["top"].isHidden()
+    window.op_panel.select_op(R.get("morph.threshold"))                               # found T stays visible
+    form = window.op_panel._form
+    assert not form.sliders["T"].isHidden() and not form.sliders["T"].isEnabled()
+
+
+def test_status_line_puts_the_result_first(window):
+    window.load_sample("discs")
+    hough = R.get("mondrian.hough")
+    window.apply(hough, {**hough.defaults(), "mode": "Circles"})
+    text = window.sb_last.text()
+    assert text.startswith("Hough Lines & Circles: 15 circles · ") and text.index("ms") < text.index("mode=")
+    assert window.sb_last.toolTip() == text

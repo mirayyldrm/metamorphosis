@@ -227,6 +227,9 @@ class ParamForm(QWidget):
                 active = p.is_active(values)
                 for w in self._widgets[p.key]:
                     w.setEnabled(active)
+                    # Only the chosen mode's controls are shown; "found" params stay visible (disabled)
+                    # because they display the value the operation computed (e.g. Otsu's T).
+                    w.setVisible(active or p.found)
                 if active and p.key in self._labels:
                     self._labels[p.key].setText(p.label)  # drop a "found" note from an earlier run
 

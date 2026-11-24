@@ -30,17 +30,22 @@ def _fmt(v) -> str:
 
 
 def describe_run(op: Operation, res: OpResult, with_ms: bool = True) -> str:
-    """'Gamma Correction (gamma=0.50) · 0.3 ms' style label.
+    """'Hough Lines & Circles: 15 circles · 3.1 ms · mode=Circles, votes=80' — the result first.
 
-    Values the op found itself (Otsu's T) replace the unused parameter value, and
-    an info note (e.g. '3 iterations') is appended.
+    Values the op found itself (Otsu's T) and its note (a count, iterations) come right after the
+    name, then the time, then the remaining parameters, so a cut-off status line loses only parameters.
     """
-    shown = {**res.params, **op.found_values(res.params, res.info)}
-    params = ", ".join(f"{k}={_fmt(v)}" for k, v in shown.items())
-    text = f"{op.name}{f' ({params})' if params else ''}"
+    found = op.found_values(res.params, res.info)
+    result = [f"{k}={_fmt(v)}" for k, v in found.items()]
     if res.info.get("_note"):
-        text += f" · {res.info['_note']}"
-    return f"{text} · {res.ms:.1f} ms" if with_ms else text
+        result.append(res.info["_note"])
+    params = ", ".join(f"{k}={_fmt(v)}" for k, v in res.params.items() if k not in found)
+    parts = [op.name + (": " + " · ".join(result) if result else "")]
+    if with_ms:
+        parts.append(f"{res.ms:.1f} ms")
+    if params:
+        parts.append(params)
+    return " · ".join(parts)
 
 
 class OperationFlowMixin:
@@ -61,7 +66,7 @@ class OperationFlowMixin:
         self.histogram.set_overlay(None)
         self._result_changed()
         self._set_active(self.result_panel)
-        self.sb_last.setText("")
+        self._set_last("")
         self.statusBar().showMessage(f"Opened {name}" + (f" — {'; '.join(notes)}" if notes else ""), 8000)
 
     # ----- running operations -------------------------------------------------
@@ -123,7 +128,7 @@ class OperationFlowMixin:
         self._show_result()
         self.histogram.set_images(self.state.original, res.image)
         self._show_run(op, res)
-        self.sb_last.setText(f"Preview: {describe_run(op, res)}")
+        self._set_last(f"Preview: {describe_run(op, res)}")
 
     def apply(self, op: Operation, params: dict) -> None:
         if self._preview and self._preview[0] is op and self._preview[1] == params:
@@ -139,7 +144,7 @@ class OperationFlowMixin:
         if self._preview is not None:
             self._preview = None
             self._result_changed()
-            self.sb_last.setText("Preview cancelled")
+            self._set_last("Preview cancelled")
 
     def _commit(self, op: Operation, res: OpResult) -> None:
         entry = HistoryEntry(op.id, describe_run(op, res, with_ms=False), dict(res.params), res.ms)
@@ -147,7 +152,7 @@ class OperationFlowMixin:
         self._show_run(op, res)
         self._result_changed()
         self._set_active(self.result_panel)
-        self.sb_last.setText(describe_run(op, res))
+        self._set_last(describe_run(op, res))
 
     # ----- history ----------------------------------------------------------
     def _history_step(self, change) -> None:
@@ -158,7 +163,7 @@ class OperationFlowMixin:
         self.op_panel.set_image_loaded(True)  # drops a pending preview in the panel
         if change():
             self._result_changed()
-            self.sb_last.setText(f"Now at step {self.state.index + 1}: {self.state.entries()[self.state.index].label}")
+            self._set_last(f"Now at step {self.state.index + 1}: {self.state.entries()[self.state.index].label}")
 
     def undo(self) -> None:
         self._history_step(self.state.undo)
@@ -182,6 +187,10 @@ class OperationFlowMixin:
         self.statusBar().showMessage("The Result is now the Original; history starts again from here.", 6000)
 
     # ----- keeping the UI in step -------------------------------------------
+    def _set_last(self, text: str) -> None:
+        self.sb_last.setText(text)
+        self.sb_last.setToolTip(text)
+
     def shown_result(self) -> np.ndarray | None:
         """The image in the Result panel: the preview if there is one, else the committed Result."""
         return self._preview[2].image if self._preview else self.state.current
