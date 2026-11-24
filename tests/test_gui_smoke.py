@@ -517,3 +517,34 @@ def test_status_line_puts_the_result_first(window):
     text = window.sb_last.text()
     assert text.startswith("Hough Lines & Circles: 15 circles · ") and text.index("ms") < text.index("mode=")
     assert window.sb_last.toolTip() == text
+
+
+def test_recent_files_menu(window, tmp_path):
+    from core.io import write_image
+    from PySide6.QtWidgets import QMenu
+    a = write_image(tmp_path / "bir.png", np.full((6, 8), 10, np.uint8))
+    b = write_image(tmp_path / "iki.png", np.full((6, 8), 20, np.uint8))
+    window.open_path(a)
+    window.open_path(b)
+    assert window.recent_paths()[:2] == [b, a]                         # newest first
+    a.unlink()                                                         # deleted files drop out
+    menu = QMenu()
+    window.fill_recent_menu(menu)
+    names = [act.text() for act in menu.actions() if act.text()]
+    assert "iki.png" in names and "bir.png" not in names and "Clear Recent" in names
+
+
+def test_export_comparison(window, tmp_path):
+    from app.file_actions import GAP
+    from core.io import read_image
+    window.load_sample("low_contrast")
+    window.apply_instant(R.get("basics.rot_cw"))                       # Result is 480×640: scaled to match
+    out = window.export_comparison(tmp_path / "karşılaştırma.png")
+    img, _ = read_image(out)
+    assert img.shape[0] == 480 and img.shape[1] == 640 + GAP + round(480 * 480 / 640)
+
+
+def test_help_dialogs(window):
+    from app.help_dialogs import quick_start_box, shortcuts_box
+    assert "Ctrl+K" in quick_start_box(window).text()
+    assert "Ctrl+Shift+Z" in shortcuts_box(window).text()

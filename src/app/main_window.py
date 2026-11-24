@@ -21,6 +21,7 @@ from app.docks.history import HistoryPanel
 from app.docks.inspector import InspectorPanel
 from app.compare import VIEW_MODES, CompareMixin
 from app.file_actions import FileActionsMixin
+from app.help_dialogs import quick_start_box, shortcuts_box
 from app.op_flow import OperationFlowMixin
 from app.pipeline_actions import PipelineActionsMixin
 from app.worker import OpRunner
@@ -191,8 +192,12 @@ class MainWindow(CompareMixin, PipelineActionsMixin, OperationFlowMixin, FileAct
         m = mb.addMenu("&File")
         m.addAction(self.act_open)
         m.addMenu(self._samples_menu())
+        self.recent_menu = m.addMenu("Recent")
+        self.recent_menu.aboutToShow.connect(lambda: self.fill_recent_menu(self.recent_menu))
         m.addSeparator()
         m.addActions([self.act_save, self.act_save_as])
+        m.addAction("Export Comparison…", self.export_comparison).setToolTip(
+            "Save Original | Result side by side as one image")
         m.addSeparator()
         pm = m.addMenu("Pipeline")
         pm.setToolTipsVisible(True)
@@ -228,6 +233,9 @@ class MainWindow(CompareMixin, PipelineActionsMixin, OperationFlowMixin, FileAct
         self.act_webcam.setToolTip("Apply the selected operation to the camera stream")
         m.setToolTipsVisible(True)
         m = mb.addMenu("&Help")
+        m.addAction("Quick Start", lambda: quick_start_box(self).exec(), QKeySequence("F1"))
+        m.addAction("Keyboard Shortcuts", lambda: shortcuts_box(self).exec())
+        m.addSeparator()
         m.addAction(self.act_about)
 
     def _build_toolbar(self) -> None:
