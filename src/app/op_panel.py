@@ -28,6 +28,7 @@ class OperationPanel(QWidget):
     previewRequested = Signal(object, dict)
     applyRequested = Signal(object, dict)
     cancelRequested = Signal()
+    startFromOriginal = Signal()
 
     def __init__(self, colors: ThemeColors, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -103,6 +104,21 @@ class OperationPanel(QWidget):
         scroll.setWidgetResizable(True)
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         scroll.setWidget(self.params_box)
+        # Operations chain on the Result: say so above Apply, with a one-click way back to the Original.
+        self.chain_notice = QWidget()
+        self.chain_notice.setObjectName("ChainNotice")
+        notice = QHBoxLayout(self.chain_notice)
+        notice.setContentsMargins(14, 6, 14, 0)
+        self.chain_text = QLabel("")
+        self.chain_text.setObjectName("Muted")
+        self.chain_text.setWordWrap(True)
+        start = QPushButton("↺ Start from Original")
+        start.setToolTip("Go back to the Original first (like Reset; Ctrl+Z undoes it)")
+        start.clicked.connect(self.startFromOriginal)
+        notice.addWidget(self.chain_text, 1)
+        notice.addWidget(start)
+        self.chain_notice.setVisible(False)
+        self._chain_steps = 0
         buttons = QWidget()
         row2 = QHBoxLayout(buttons)
         row2.setContentsMargins(14, 6, 14, 12)
@@ -126,6 +142,7 @@ class OperationPanel(QWidget):
         split.setStretchFactor(0, 1)
         split.setStretchFactor(1, 1)
         lay.addWidget(split, 1)
+        lay.addWidget(self.chain_notice)
         lay.addWidget(buttons)
 
         self._debounce = QTimer(self)
@@ -291,6 +308,13 @@ class OperationPanel(QWidget):
         self._dirty = False
         self._refresh_buttons()
 
+    def set_chain(self, steps: int) -> None:
+        """Number of steps since the Original: the next operation applies on top of them."""
+        self._chain_steps = steps
+        self.chain_text.setText(f"Applies to the current Result ({steps} step{'s' if steps != 1 else ''} "
+                                "since the Original).")
+        self._refresh_buttons()
+
     def set_image_size(self, size: tuple[int, int] | None) -> None:
         """(width, height) of the current Result, for image-dependent ranges such as translation."""
         self._image_size = size
@@ -309,6 +333,7 @@ class OperationPanel(QWidget):
         self.reset_btn.setEnabled(img)
         self.apply_btn.setEnabled(img and op is not None)
         self.cancel_btn.setVisible(parametric)
+        self.chain_notice.setVisible(img and op is not None and self._chain_steps > 0)
         self.cancel_btn.setEnabled(img and parametric and self._dirty)
 
     def set_colors(self, colors: ThemeColors) -> None:

@@ -63,7 +63,7 @@ register(Operation(
         Param("gamma", "γ (gamma)", "float", 1.0, 0.10, 5.00, 0.01, widget="slider", scale="log",
               tooltip="γ < 1 brightens, γ > 1 darkens, γ = 1 leaves the image unchanged"),
     ),
-    fn=gamma_correct,
+    fn=gamma_correct, short=lambda p: f"Gamma {p['gamma']:g}",
     curve=lambda img, p: (np.arange(256), gamma_lut(p["gamma"])),
     code=_gamma_code,
     tooltip="Power-law (gamma) correction with a γ slider",

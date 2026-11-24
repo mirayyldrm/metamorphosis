@@ -9,7 +9,7 @@ import numpy as np
 from PySide6.QtCore import QObject, QPointF, QRect, QRectF, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QImage, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (QFrame, QGraphicsPixmapItem, QGraphicsScene, QGraphicsView, QHBoxLayout, QLabel,
-                               QSlider, QStackedWidget, QVBoxLayout, QWidget)
+                               QPushButton, QSlider, QStackedWidget, QVBoxLayout, QWidget)
 
 from core.utils import describe
 
@@ -280,9 +280,14 @@ class ViewSync(QObject):
 
 
 class ImagePanel(QFrame):
-    """'ORIGINAL' / 'RESULT' panel: title bar + placeholder or image view."""
+    """'ORIGINAL' / 'RESULT' panel: title bar + placeholder or image view.
+
+    The Result panel also shows the steps applied since the Original and a
+    "Start from Original" button, so chaining is always visible.
+    """
 
     activated = Signal()
+    startFromOriginal = Signal()
 
     def __init__(self, title: str, placeholder: QWidget, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -303,6 +308,16 @@ class ImagePanel(QFrame):
         header = QHBoxLayout()
         header.setContentsMargins(12, 8, 12, 6)
         header.addWidget(self.title)
+        self.chain = QLabel("")
+        self.chain.setObjectName("ChainLabel")
+        self.chain.setVisible(False)
+        self.start_btn = QPushButton("↺ Start from Original")
+        self.start_btn.setObjectName("StartButton")
+        self.start_btn.setToolTip("Go back to the Original (like Reset; Ctrl+Z undoes it)")
+        self.start_btn.clicked.connect(self.startFromOriginal)
+        self.start_btn.setVisible(False)
+        header.addWidget(self.chain)
+        header.addWidget(self.start_btn)
         header.addStretch(1)
         header.addWidget(self.split_slider)
         header.addWidget(self.info)
@@ -325,6 +340,13 @@ class ImagePanel(QFrame):
         self.stack.setCurrentIndex(1)
         self.view.set_image(img)
         self.info.setText(describe(img))
+
+    def set_chain(self, text: str, tooltip: str = "") -> None:
+        """Steps applied since the Original ('' hides the label and the button)."""
+        self.chain.setText(f"·  {text}" if text else "")
+        self.chain.setToolTip(tooltip)
+        self.chain.setVisible(bool(text))
+        self.start_btn.setVisible(bool(text))
 
     def set_title(self, text: str | None = None) -> None:
         """Panel caption; None restores the default ('ORIGINAL' / 'RESULT')."""

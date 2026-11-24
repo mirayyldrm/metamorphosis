@@ -201,11 +201,32 @@ class OperationFlowMixin:
         self.history.set_entries(self.state.entries(), self.state.index)
         self.histogram.set_images(self.state.original, current)
         self.theory.set_input(current)
+        self._show_chain()
         if current is not None:
             h, w = current.shape[:2]
             self.op_panel.set_image_size((w, h))
             self.sb_size.setText(f"Result {describe(current)}")
         self._update_enabled()
+
+    def chain_text(self) -> tuple[str, str]:
+        """('Grayscale → Rotation 30° → Scale ×2' or '5 steps', full list for the tooltip)."""
+        steps = self.state.steps_since_original()
+        labels = [R.get(e.op_id).step_label(e.params) if e.op_id in R.ids() else e.label for e in steps]
+        full = " → ".join(labels)
+        if not labels:
+            return "", ""
+        short = full if len(labels) <= 3 and len(full) <= 48 else f"{len(labels)} steps"
+        return short, "Steps since the Original:\n" + "\n".join(f"{i}. {l}" for i, l in enumerate(labels, 1))
+
+    def _show_chain(self) -> None:
+        short, full = self.chain_text()
+        self.result_panel.set_chain(short, full)
+        self.op_panel.set_chain(len(self.state.steps_since_original()))
+
+    def start_from_original(self) -> None:
+        """One click back to the Original (a Reset step, so Ctrl+Z brings the chain back)."""
+        self.reset()
+        self.statusBar().showMessage("Back to the Original — Ctrl+Z brings the previous Result back.", 6000)
 
     def _update_enabled(self) -> None:
         has = self.state.has_image

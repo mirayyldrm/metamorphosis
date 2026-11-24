@@ -162,6 +162,16 @@ class Operation:
     tooltip: str = ""
     hist_compare: bool = False  # selecting it switches the histogram to Original + Result with CDF
     click: tuple[str, str] | None = None  # (x key, y key): clicking the image sets these params (e.g. a seed)
+    short: Callable[[dict], str] | None = None  # compact step label, e.g. "Rotation 30°" (default: the name)
+
+    def step_label(self, params: dict[str, Any]) -> str:
+        """Short label for the Result's step list: 'Rotation 30°', 'Grayscale', 'Flip H ↕'."""
+        if self.short is not None:
+            try:
+                return self.short(params)
+            except (KeyError, TypeError, ValueError):
+                pass
+        return self.name.split("(")[0].strip()
     formula_for: Callable[[dict], str] | None = None  # params -> formula, when it depends on a choice
 
     def formula_of(self, params: dict[str, Any] | None) -> str:
@@ -233,6 +243,10 @@ def get(op_id: str) -> Operation:
         return _REGISTRY[op_id]
     except KeyError:
         raise KeyError(f"Unknown operation: {op_id}") from None
+
+
+def ids() -> set[str]:
+    return set(_REGISTRY)
 
 
 def all_ops() -> list[Operation]:

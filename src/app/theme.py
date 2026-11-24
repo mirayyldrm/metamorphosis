@@ -135,6 +135,8 @@ def stylesheet(c: ThemeColors) -> str:
     #ImagePanel[active="true"] {{ border: 2px solid {c.accent}; }}
     #PanelTitle, #SectionLabel {{ color: {c.muted}; font-size: 11px; font-weight: 700; letter-spacing: 1px; }}
     #PanelInfo, #Muted {{ color: {c.muted}; }}
+    #ChainLabel {{ color: {c.text}; font-weight: 600; padding-left: 4px; }}
+    QPushButton#StartButton {{ padding: 2px 10px; border-color: {c.accent}; }}
     #OpTitle {{ font-size: 15px; font-weight: 600; }}
     #EmptyTitle {{ font-size: 16px; font-weight: 600; }}
     #SidePanel, #TheoryPanel {{ background: {c.panel}; }}

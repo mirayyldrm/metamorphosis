@@ -562,3 +562,23 @@ def test_numbers_use_a_decimal_point_whatever_the_system_language(qapp, tmp_path
     spin = win.op_panel._form.findChild(QDoubleSpinBox)
     assert spin.text() == "0.70"
     win.close()
+
+
+def test_result_header_shows_the_chain_and_start_from_original(window):
+    window.load_sample("low_contrast")
+    panel, ops = window.result_panel, window.op_panel
+    assert not panel.start_btn.isVisibleTo(window)                       # nothing applied yet
+    window.apply_instant(R.get("basics.grayscale"))
+    window.apply(R.get("affine.rotate"), {"angle": 30.0})
+    window.apply(R.get("affine.scale"), {"sx": 2.0})
+    assert panel.chain.text() == "·  Grayscale → Rotation 30° → Scale ×2"
+    assert panel.start_btn.isVisibleTo(window)
+    ops.select_op(R.get("intensity.gamma"))
+    assert ops.chain_notice.isVisibleTo(window) and "3 steps" in ops.chain_text.text()
+    panel.start_btn.click()                                              # back to the Original
+    assert np.array_equal(window.state.current, window.state.original)
+    assert not panel.start_btn.isVisibleTo(window) and not ops.chain_notice.isVisibleTo(window)
+    window.undo()                                                        # the chain comes back
+    assert "Scale ×2" in panel.chain.text()
+    window.apply_instant(R.get("intensity.negative"))
+    assert panel.chain.text() == "·  4 steps" and "4. Negative" in panel.chain.toolTip()

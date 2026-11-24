@@ -59,6 +59,13 @@ class ImageState:
     def entries(self) -> list[HistoryEntry]:
         return [s.entry for s in self._steps]
 
+    def steps_since_original(self) -> list[HistoryEntry]:
+        """The operations that turned the Original into the current Result (after the last open/reset)."""
+        steps: list[HistoryEntry] = []
+        for e in self.entries()[:self._index + 1]:
+            steps = [] if e.op_id in ("open", "reset", "rebase") else steps + [e]
+        return steps
+
     @property
     def can_undo(self) -> bool:
         return self._index > 0

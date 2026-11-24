@@ -100,7 +100,7 @@ register(Operation(
                   tooltip="Rotation angle in degrees; positive = counter-clockwise"),
             Param("expand", "Expand canvas (no cropping)", "bool", True,
                   tooltip="Grow the output to fit the rotated image instead of cropping the corners")) + SHARED,
-    fn=rotate, code=_rotate_code, info=lambda img, p: _matrix_info(*rotation_matrix(img, p["angle"], p["expand"])),
+    fn=rotate, code=_rotate_code, short=lambda p: f"Rotation {p['angle']:g}°", info=lambda img, p: _matrix_info(*rotation_matrix(img, p["angle"], p["expand"])),
     tooltip="Rotate by any angle around the center",
 ))
 
@@ -140,6 +140,7 @@ register(Operation(
             Param("uniform", "Uniform (sy = sx)", "bool", True, tooltip="Lock both axes to the same factor"),
             ) + SHARED,
     fn=scale, code=_scale_code,
+    short=lambda p: f"Scale ×{p['sx']:g}" if p["uniform"] else f"Scale ×{p['sx']:g}/{p['sy']:g}",
     info=lambda img, p: _matrix_info(*scale_matrix(img, p["sx"], p["sy"], p["uniform"])),
     tooltip="Resize with uniform or separate X/Y factors",
 ))
