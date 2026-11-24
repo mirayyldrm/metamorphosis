@@ -107,11 +107,15 @@ def test_panels_are_equal_and_share_one_scale(window, qapp):
     assert abs(o.width() - r.width()) <= 1
     assert window.act_sync.isChecked()                        # synced by default
     assert o.view.zoom() == pytest.approx(r.view.zoom())
-    window.apply_instant(R.get("basics.rot_cw"))              # Result becomes 480×640
-    qapp.processEvents()
-    assert o.view.zoom() == pytest.approx(r.view.zoom())      # still one common scale
     r.view.zoom_by(2.0)                                       # user zooms the Result...
     assert o.view.zoom() == pytest.approx(r.view.zoom())      # ...and the Original follows
+    window.fit()
+    window.apply_instant(R.get("basics.rot_cw"))              # Result becomes 480×640: sizes differ
+    qapp.processEvents()
+    assert o.view.zoom() == pytest.approx(o.view.fit_scale())  # each panel fits itself
+    assert r.view.zoom() == pytest.approx(r.view.fit_scale())
+    r.view.zoom_by(2.0)                                       # relative sync: same multiple of the fit
+    assert o.view.zoom() / o.view.fit_scale() == pytest.approx(r.view.zoom() / r.view.fit_scale())
     window.act_sync.trigger()                                 # sync off: views independent
     r.view.zoom_by(2.0)
     assert o.view.zoom() != pytest.approx(r.view.zoom())
@@ -582,3 +586,22 @@ def test_result_header_shows_the_chain_and_start_from_original(window):
     assert "Scale ×2" in panel.chain.text()
     window.apply_instant(R.get("intensity.negative"))
     assert panel.chain.text() == "·  4 steps" and "4. Negative" in panel.chain.toolTip()
+
+
+
+def test_a_huge_result_does_not_shrink_the_original(window, qapp):
+    window.load_sample("low_contrast")
+    window.apply(R.get("affine.scale"), {"sx": 5.0})          # 3200×2400 Result
+    qapp.processEvents()
+    o, r = window.original_panel.view, window.result_panel.view
+    assert o.zoom() == pytest.approx(o.fit_scale()) and o.zoom() > 0.3   # Original still fills its panel
+    assert r.zoom() == pytest.approx(r.fit_scale())
+
+
+
+def test_uniform_scale_reports_sy_equal_to_sx(window):
+    window.load_sample("low_contrast")
+    scale = R.get("affine.scale")
+    window.apply(scale, {"sx": 1.03, "sy": 1.5, "uniform": True})       # a stale sy from before Uniform
+    assert "sx=1.03" in window.sb_last.text() and "sy=1.03" in window.sb_last.text()
+    assert window.state.entries()[-1].params["sy"] == pytest.approx(1.03)

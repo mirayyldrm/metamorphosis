@@ -226,10 +226,13 @@ class ImageView(QGraphicsView):
 
 
 class ViewSync(QObject):
-    """Keeps the Original and Result views at the same zoom and center.
+    """Keeps the Original and Result views in step.
 
-    With sync on, "fit" uses one common scale (the smaller of the two fit
-    scales), so the same image looks the same size in both panels.
+    Same image size: one common scale and the same pixel at the center, so the
+    images compare pixel for pixel. Different sizes (after rotate, scale, …):
+    each panel fits itself, and zoom and pan follow relatively — the same
+    multiple of each panel's fit scale and the same relative position — so a
+    huge Result never shrinks the Original to a dot.
     """
 
     def __init__(self, views: tuple[ImageView, ...], parent: QObject | None = None) -> None:
@@ -246,15 +249,28 @@ class ViewSync(QObject):
             self.fit_all()
 
     def _shown(self) -> list[ImageView]:
-        # Hidden panels (the Original during the split view) don't take part in the common scale.
+        # Hidden panels (the Original during the split view) don't take part.
         return [v for v in self.views if v.has_image and v.isVisibleTo(v.window())]
+
+    @staticmethod
+    def same_size(views: list[ImageView]) -> bool:
+        return len({v._size for v in views}) <= 1
 
     def _follow(self, src: ImageView) -> None:
         if not self.enabled:
             return
         for dst in self._shown():
-            if dst is not src:
+            if dst is src:
+                continue
+            if dst._size == src._size:
                 dst.set_view(src.zoom(), src.center(), fit=src.fit_mode)
+            elif src.fit_mode:
+                dst.fit()
+            else:  # relative: same multiple of the fit scale, same relative position
+                relative = src.zoom() / src.fit_scale()
+                c = src.center()
+                (sw, sh), (dw, dh) = src._size, dst._size
+                dst.set_view(relative * dst.fit_scale(), QPointF(c.x() / sw * dw, c.y() / sh * dh))
 
     def _fit_requested(self, view: ImageView) -> None:
         if self.enabled:
@@ -266,7 +282,7 @@ class ViewSync(QObject):
         shown = self._shown()
         if not shown:
             return
-        if self.enabled:
+        if self.enabled and self.same_size(shown):
             z = min(v.fit_scale() for v in shown)
             for v in shown:
                 v.set_view(z, fit=True)

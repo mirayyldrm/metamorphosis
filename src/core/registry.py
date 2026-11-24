@@ -163,6 +163,8 @@ class Operation:
     hist_compare: bool = False  # selecting it switches the histogram to Original + Result with CDF
     click: tuple[str, str] | None = None  # (x key, y key): clicking the image sets these params (e.g. a seed)
     short: Callable[[dict], str] | None = None  # compact step label, e.g. "Rotation 30°" (default: the name)
+    # params -> params actually used, e.g. Scale with Uniform on: sy = sx (shown everywhere: status, History, JSON)
+    effective: Callable[[dict], dict] | None = None
 
     def step_label(self, params: dict[str, Any]) -> str:
         """Short label for the Result's step list: 'Rotation 30°', 'Grayscale', 'Flip H ↕'."""
@@ -202,7 +204,8 @@ class Operation:
             if unknown:
                 raise ValueError(f"{self.name}: unknown parameter(s) {sorted(unknown)}")
             merged.update(params)
-        return {p.key: p.coerce(merged[p.key]) for p in self.params}
+        clean = {p.key: p.coerce(merged[p.key]) for p in self.params}
+        return self.effective(clean) if self.effective else clean
 
 
 @dataclass

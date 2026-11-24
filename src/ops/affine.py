@@ -139,7 +139,7 @@ register(Operation(
                   tooltip="Vertical scale factor", active_when=("uniform", (False,))),
             Param("uniform", "Uniform (sy = sx)", "bool", True, tooltip="Lock both axes to the same factor"),
             ) + SHARED,
-    fn=scale, code=_scale_code,
+    fn=scale, code=_scale_code, effective=lambda p: {**p, "sy": p["sx"]} if p["uniform"] else p,
     short=lambda p: f"Scale ×{p['sx']:g}" if p["uniform"] else f"Scale ×{p['sx']:g}/{p['sy']:g}",
     info=lambda img, p: _matrix_info(*scale_matrix(img, p["sx"], p["sy"], p["uniform"])),
     tooltip="Resize with uniform or separate X/Y factors",
