@@ -225,11 +225,14 @@ register(Operation(
 
 
 def adjust_sv(img: np.ndarray, sat: float, val: float) -> np.ndarray:
+    """Scale S and V in HSV, keeping H. Works in float HSV (H in degrees, S and V in 0–1):
+    OpenCV's 8-bit HSV rounds hue to 0–179, so even a = b = 1 would shift colors slightly."""
     color = img if img.ndim == 3 else cv2.cvtColor(img, cv2.COLOR_GRAY2BGR)
-    hsv = cv2.cvtColor(color, cv2.COLOR_BGR2HSV).astype(np.float64)
-    hsv[..., 1] = np.clip(hsv[..., 1] * sat, 0, 255)
-    hsv[..., 2] = np.clip(hsv[..., 2] * val, 0, 255)
-    return cv2.cvtColor(np.round(hsv).astype(np.uint8), cv2.COLOR_HSV2BGR)
+    hsv = cv2.cvtColor(color.astype(np.float32) / 255.0, cv2.COLOR_BGR2HSV)
+    hsv[..., 1] = np.clip(hsv[..., 1] * sat, 0.0, 1.0)
+    hsv[..., 2] = np.clip(hsv[..., 2] * val, 0.0, 1.0)
+    bgr = cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR)
+    return np.clip(np.round(bgr * 255.0), 0, 255).astype(np.uint8)
 
 
 register(Operation(

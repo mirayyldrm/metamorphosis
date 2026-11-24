@@ -504,3 +504,20 @@ def test_pop_art_and_cartoon_shapes():
     assert botticelli.pop_art(img, 2).shape == (480, 640, 3)
     toon = botticelli.cartoon(img, 4, 9, 2.0)
     assert toon.shape == img.shape and len(np.unique(toon.reshape(-1, 3), axis=0)) <= 5   # 4 colors + black
+
+
+
+def test_saturation_brightness_known_values():
+    import cv2
+    from core.samples import load_sample
+    img = load_sample("low_contrast")
+    assert np.array_equal(matisse.adjust_sv(img, 1.0, 1.0), img)                 # a = b = 1: unchanged
+    hsv0 = cv2.cvtColor(img.astype(np.float32) / 255, cv2.COLOR_BGR2HSV)
+    darker = matisse.adjust_sv(img, 1.0, 0.6)
+    assert np.all(darker.astype(int) <= img.astype(int)) and darker.mean() < 0.65 * img.mean()   # b < 1 darkens
+    vivid = matisse.adjust_sv(img, 1.8, 1.0)
+    hsv1 = cv2.cvtColor(vivid.astype(np.float32) / 255, cv2.COLOR_BGR2HSV)
+    assert hsv1[..., 1].mean() > 1.5 * hsv0[..., 1].mean()                     # a > 1: more saturated
+    colorful = hsv0[..., 1] > 0.15
+    dh = np.abs(hsv1[..., 0] - hsv0[..., 0])[colorful]
+    assert np.minimum(dh, 360 - dh).mean() < 2                                 # hue (degrees) unchanged
