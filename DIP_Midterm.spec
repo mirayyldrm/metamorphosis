@@ -14,7 +14,8 @@ import sys
 from pathlib import Path
 
 ROOT = Path(SPECPATH)
-SRC = ROOT / "src"
+# Repo layout: ROOT/src/main.py. Submission zip layout: the spec sits next to main.py inside src/.
+SRC = ROOT / "src" if (ROOT / "src" / "main.py").exists() else ROOT
 ASSETS = SRC / "assets"
 IS_WIN = sys.platform == "win32"
 
