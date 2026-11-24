@@ -47,3 +47,4 @@ jobs:
             dist/DIP_Midterm.exe
             selftest_report.txt
           if-no-files-found: warn
+          retention-days: 5  # keep storage small; the submitted exe lives in the submission zip

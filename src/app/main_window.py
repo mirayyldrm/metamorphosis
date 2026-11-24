@@ -177,6 +177,9 @@ class MainWindow(CompareMixin, PipelineActionsMixin, OperationFlowMixin, FileAct
         for d in (self.dock_analysis, self.dock_lesson):
             d.setTitleBarWidget(QWidget())  # the tabs are the header; no duplicate title
             d.setFeatures(QDockWidget.DockWidgetFeature.DockWidgetClosable)
+        # Never let a neighbour squeeze these (wider Windows fonts did, down to 151 px for Theory).
+        self.dock_analysis.setMinimumWidth(280)
+        self.dock_lesson.setMinimumWidth(380)
         self.addDockWidget(Qt.DockWidgetArea.BottomDockWidgetArea, self.dock_analysis)
         self.splitDockWidget(self.dock_analysis, self.dock_lesson, Qt.Orientation.Horizontal)
         self.resizeDocks([ops], [310], Qt.Orientation.Horizontal)

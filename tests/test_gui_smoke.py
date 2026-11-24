@@ -414,12 +414,17 @@ LONG_FORMULA_OPS = ["escher.components", "mondrian.watershed", "mondrian.region"
                     "mondrian.edges", "affine.rotate"]
 
 
-@pytest.mark.parametrize("size", [(1280, 800), (1440, 900)])
-def test_theory_text_always_fits_the_panel(qapp, tmp_path, size):
+@pytest.mark.parametrize("size, squeeze", [((1280, 800), False), ((1440, 900), False), ((1100, 700), True)])
+def test_theory_text_always_fits_the_panel(qapp, tmp_path, size, squeeze):
+    from PySide6.QtCore import Qt
     from app.main_window import MainWindow
     win = MainWindow(QSettings(str(tmp_path / "t.ini"), QSettings.Format.IniFormat))
     win.resize(*size)
     win.show()
+    if squeeze:  # what happened on the Windows runner: the neighbour dock takes almost all the width
+        win.resizeDocks([win.dock_analysis, win.dock_lesson], [2000, 50], Qt.Orientation.Horizontal)
+    qapp.processEvents()
+    assert win.dock_lesson.width() >= 380
     win.load_sample("low_contrast")
     for op_id in LONG_FORMULA_OPS:
         win.op_panel.select_op(R.get(op_id))
