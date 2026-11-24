@@ -244,7 +244,7 @@ Adding an operation means three things: a pure function, one registry entry and 
 
 ```
 +----------------------------------------------------------------------------------+
-| File  Edit  View  Help   |  Toolbar:  Open  Save  Undo  Redo  Reset  View mode   |
+| File  Edit  View  Help   |  Toolbar: Open Samples▾ Save Undo Redo Reset View mode |
 +----------------------+-----------------------------+-----------------------------+
 | Search ops (Ctrl+K)  | ORIGINAL  1024x768 · RGB    | RESULT  1024x768 · Gray     |
 | v Required (A-F)     |                             |                             |
@@ -517,6 +517,7 @@ These override anything below that conflicts with them. Don't ask about them aga
   - The Result header lists the steps since the Original ("Grayscale → Rotation 30° → Scale ×2", or "N steps") with a one-click **Start from Original** (an undoable Reset). The same notice and button appear above Apply while the Result has steps.
   - Synced zoom: same-size images share one scale; when the sizes differ, each panel fits itself and zoom/pan follow relatively.
   - Scale with Uniform on reports sy = sx everywhere. Saturation & Brightness works in float HSV (a = b = 1 is the identity).
+  - A **Samples ▾** button next to Open in the toolbar lists the 7 samples (same as File → Open Sample): on macOS the menu bar is at the top of the screen and was easy to miss.
 - **Phase 1 checkpoint:**
   - Histogram Equalization has parameters (method, color channel), so it is applied with Apply, not on click.
   - Threshold defaults to Otsu. Sobel is one operation whose Output choice is X (default), Y, magnitude or direction.

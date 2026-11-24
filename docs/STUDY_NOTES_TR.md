@@ -105,6 +105,7 @@ Girdi görüntüsü **asla değiştirilmez**.
 - Artık **Result başlığı** Original'dan bu yana yapılan adımları gösteriyor ("Grayscale → Rotation 30° → Scale ×2"; uzunsa "5 steps"; tam liste ipucunda). Yanında **↺ Start from Original** düğmesi var. Reset ile aynı iş, geri alınabilir.
 - Result'ta adım varken bir işlem seçilince **Apply'ın üstünde** "Applies to the current Result (3 steps since the Original)" yazıyor; aynı düğme orada da var.
 - **Senkron zoom:** boyutlar aynıysa ortak ölçek. Farklıysa (döndürme, büyütme sonrası) her panel kendine sığar; zoom ve pan göreli eşlenir. Büyük bir Result artık Original'ı nokta kadar küçültmez.
+- **Samples ▾ düğmesi:** araç çubuğunda Open'ın yanında; 7 örneği listeler, seçileni yükler (File → Open Sample ile aynı menü, aynı `load_sample`). Mac'te menü çubuğu ekranın en üstünde olduğu için örnek değiştirmek gözden kaçıyordu. Yeni örnek yüklemek dosya açmak gibidir: Original değişir, History baştan başlar.
 - **Saturation & Brightness** float HSV'de hesaplanıyor. OpenCV'nin 8-bit HSV'si renk tonunu 0–179'a yuvarladığı için a = b = 1 bile renkleri 2–3 seviye kaydırıyordu; artık birebir aynı kalıyor.
 
 ### Phase 4 notları

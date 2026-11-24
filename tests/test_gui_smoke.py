@@ -605,3 +605,24 @@ def test_uniform_scale_reports_sy_equal_to_sx(window):
     window.apply(scale, {"sx": 1.03, "sy": 1.5, "uniform": True})       # a stale sy from before Uniform
     assert "sx=1.03" in window.sb_last.text() and "sy=1.03" in window.sb_last.text()
     assert window.state.entries()[-1].params["sy"] == pytest.approx(1.03)
+
+
+def test_samples_button_in_the_toolbar_loads_every_sample(window):
+    from core.samples import SAMPLES
+    from PySide6.QtWidgets import QToolBar, QToolButton
+    button = window.samples_button
+    toolbar = window.findChild(QToolBar, "MainToolbar")
+    first = toolbar.actions()[:3]
+    assert [first[0].iconText(), toolbar.widgetForAction(first[1]).text(), first[2].iconText()] == \
+        ["Open", "Samples ▾", "Save"]                                         # right next to Open
+    assert button.isEnabled() and button.popupMode() == QToolButton.ToolButtonPopupMode.InstantPopup
+    file_menu = window.menuBar().actions()[0].menu()
+    open_sample = next(a.menu() for a in file_menu.actions() if a.text() == "Open Sample")
+    titles = [a.text().replace("&&", "&") for a in button.menu().actions()]  # && shows a literal &
+    assert [a.text() for a in button.menu().actions()] == [a.text() for a in open_sample.actions()]
+    assert titles == [s.title for s in SAMPLES] and len(titles) == 7
+    for sample, action in zip(SAMPLES, button.menu().actions()):
+        action.trigger()
+        assert window.state.name == f"{sample.title} (sample)"
+        assert len(window.state.entries()) == 1 and np.array_equal(window.state.current, window.state.original)
+        window.apply_instant(R.get("basics.grayscale"))                       # the next sample starts fresh

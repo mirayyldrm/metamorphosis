@@ -8,7 +8,7 @@ Metamorphosis is a desktop image-processing lab built with Python, OpenCV and Py
 
 ![UI map](ui_map.png)
 
-**UI map:** **1** menus & toolbar (open/save, undo/redo, fit, synced zoom, view mode, theme) · **2** operations and their parameters (live preview, Apply, Cancel) · **3** Original · **4** Result · **5** histogram (B/G/R or gray, CDF, statistics) / Pixel Inspector · **6** Theory · **7** History · **8** status bar (size, pixel values under the cursor, zoom, PSNR vs Original, last operation).
+**UI map:** **1** menus & toolbar (open, samples, save, undo/redo, fit, synced zoom, view mode, theme) · **2** operations and their parameters (live preview, Apply, Cancel) · **3** Original · **4** Result · **5** histogram (B/G/R or gray, CDF, statistics) / Pixel Inspector · **6** Theory · **7** History · **8** status bar (size, pixel values under the cursor, zoom, PSNR vs Original, last operation).
 
 ## Implemented features
 

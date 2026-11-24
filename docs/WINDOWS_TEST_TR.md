@@ -23,6 +23,7 @@ Exe'yi iki yoldan biriyle al:
 
 - [ ] Pencere başlığı **"Metamorphosis — COMP 4360 Image Lab"**; görev çubuğunda iç içe kare/altıgen ikonu.
 - [ ] Koyu tema; ORIGINAL panelinde "Drop an image here or press Ctrl+O" ve **Load sample image ▾**.
+- [ ] Araç çubuğunda Open'ın yanında **Samples ▾** var; tıklayınca 7 örnek listelenir.
 - [ ] Help → About: Miray Yıldırım, COMP 4360 · Fall 2026, Python ve OpenCV sürümleri, şerit motifi.
 - [ ] **Load sample image ▾ → Low-contrast still life**: iki panel **aynı genişlikte ve aynı ölçekte**; durum çubuğunda "PSNR vs Original: identical".
 

@@ -9,7 +9,7 @@ import cv2
 from PySide6.QtCore import QLocale, QSettings, Qt
 from PySide6.QtGui import QAction, QActionGroup, QKeySequence, QPixmap, QShortcut
 from PySide6.QtWidgets import (QApplication, QComboBox, QDockWidget, QHBoxLayout, QLabel, QProgressBar, QMainWindow, QMenu, QMessageBox, QSizePolicy,
-                               QTabWidget, QWidget)
+                               QTabWidget, QToolButton, QWidget)
 
 from app import theme
 from app.docks.theory import TheoryPanel
@@ -112,7 +112,7 @@ class MainWindow(CompareMixin, PipelineActionsMixin, OperationFlowMixin, FileAct
     def _samples_menu(self) -> QMenu:
         menu = QMenu("Open Sample", self)
         for s in SAMPLES:
-            a = menu.addAction(s.title)
+            a = menu.addAction(s.title.replace("&", "&&"))  # a single & would underline the next letter
             a.setToolTip(s.description)
             a.triggered.connect(lambda _=False, k=s.key: self.load_sample(k))
         menu.setToolTipsVisible(True)
@@ -246,7 +246,15 @@ class MainWindow(CompareMixin, PipelineActionsMixin, OperationFlowMixin, FileAct
         tb.setObjectName("MainToolbar")
         tb.setMovable(False)
         tb.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextOnly)
-        tb.addActions([self.act_open, self.act_save])
+        tb.addAction(self.act_open)
+        self.samples_button = QToolButton()
+        self.samples_button.setObjectName("SamplesButton")
+        self.samples_button.setText("Samples ▾")
+        self.samples_button.setToolTip(f"Load one of the {len(SAMPLES)} built-in sample images (also File → Open Sample)")
+        self.samples_button.setMenu(self._samples_menu())
+        self.samples_button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        tb.addWidget(self.samples_button)
+        tb.addAction(self.act_save)
         tb.addSeparator()
         tb.addActions([self.act_undo, self.act_redo, self.act_reset])
         tb.addSeparator()

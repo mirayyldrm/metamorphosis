@@ -92,6 +92,7 @@ def stylesheet(c: ThemeColors) -> str:
     QToolButton:hover {{ background: {c.hover}; border-color: {c.border}; }}
     QToolButton:pressed, QToolButton:checked {{ background: {soft}; }}
     QToolButton:disabled {{ color: {c.muted}; }}
+    QToolButton#SamplesButton::menu-indicator {{ image: none; width: 0px; }}
     QStatusBar {{ background: {c.panel}; border-top: 1px solid {c.border}; color: {c.muted}; }}
     QStatusBar QLabel {{ color: {c.muted}; padding: 0 10px; }}
     QStatusBar::item {{ border: none; }}

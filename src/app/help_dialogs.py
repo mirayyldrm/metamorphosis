@@ -8,7 +8,7 @@ from PySide6.QtWidgets import QMessageBox, QWidget
 QUICK_START = """
 <h3>Quick start</h3>
 <ol>
-<li><b>Open an image:</b> Ctrl+O, drag a file onto the window, or <i>Load sample image</i> (File → Open Sample).</li>
+<li><b>Open an image:</b> Ctrl+O, drag a file onto the window, or one of the 7 generated samples: <b>Samples ▾</b> in the toolbar (also File → Open Sample).</li>
 <li><b>Pick an operation</b> on the left. A–F are the required groups; the Labs below them extend the chapters.
     Ctrl+K searches by name.</li>
 <li><b>Adjust its parameters.</b> The Result updates live; <b>Apply</b> keeps it, <b>Cancel</b> drops it.
