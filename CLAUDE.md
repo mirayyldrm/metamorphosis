@@ -17,6 +17,9 @@
 .venv/bin/python tools/make_icon.py                  # regenerate src/assets/app.ico, app.png, splash.png
 .venv/bin/pyinstaller DIP_Midterm.spec --noconfirm --clean && ./dist/DIP_Midterm --selftest selftest_report.txt
 .venv/bin/python tools/make_build_kit.py             # DIP_Midterm_build_kit.zip for the Windows PC
+.venv/bin/python tools/make_ui_map.py                # docs/ui_map.png (numbered UI map)
+.venv/bin/python tools/build_readme.py               # docs/README.pdf from docs/README_source.md (fails if > 2 pages)
+.venv/bin/python tools/make_submission.py --from-ci  # DIP_Midterm_MirayYildirim.zip with the exe of HEAD's green CI build
 ```
 Python 3.14 (Homebrew on macOS, python.org 64-bit on Windows; fallback 3.12 per SPEC §2). OpenCV is **5.x** (`opencv-contrib-python-headless`): e.g. `cv2.putText` only accepts 8-bit images.
 

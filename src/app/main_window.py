@@ -41,7 +41,8 @@ class MainWindow(CompareMixin, PipelineActionsMixin, OperationFlowMixin, FileAct
         super().__init__()
         locale = QLocale(QLocale.Language.English, QLocale.Country.UnitedStates)
         locale.setNumberOptions(QLocale.NumberOption.OmitGroupSeparator)
-        QLocale.setDefault(locale)  # "0.50", not the system's "0,50"
+        QLocale.setDefault(locale)  # "0.50", not the system's "0,50" (e.g. Turkish)
+        self.setLocale(locale)      # this window was created with the system locale; children inherit this one
         self.settings = settings or QSettings()
         self.state = ImageState()
         self.runner = OpRunner(self)

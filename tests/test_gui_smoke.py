@@ -548,3 +548,17 @@ def test_help_dialogs(window):
     from app.help_dialogs import quick_start_box, shortcuts_box
     assert "Ctrl+K" in quick_start_box(window).text()
     assert "Ctrl+Shift+Z" in shortcuts_box(window).text()
+
+
+
+def test_numbers_use_a_decimal_point_whatever_the_system_language(qapp, tmp_path):
+    from PySide6.QtCore import QLocale
+    from PySide6.QtWidgets import QDoubleSpinBox
+    from app.main_window import MainWindow
+    QLocale.setDefault(QLocale(QLocale.Language.Turkish, QLocale.Country.Turkey))   # like Miray's Mac
+    win = MainWindow(QSettings(str(tmp_path / "l.ini"), QSettings.Format.IniFormat))
+    win.load_sample("discs")
+    win.op_panel.select_op(R.get("mondrian.watershed"))
+    spin = win.op_panel._form.findChild(QDoubleSpinBox)
+    assert spin.text() == "0.70"
+    win.close()

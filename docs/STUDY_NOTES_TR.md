@@ -100,6 +100,15 @@ Girdi görüntüsü **asla değiştirilmez**.
 - **matrix:** tıklanan hücrelerden oluşan ızgara. Hit-or-miss'te 1 / · / −1, özel SE'de 1 / ·.
 - **Görüntüye tıklama:** region growing'in seed noktası, Original ya da Result'a tıklayarak seçilir (`Operation.click`). Koordinat kutularının aralığı 0..W−1 ve 0..H−1'dir.
 
+### Phase 4 notları
+- **Durum satırı önce sonucu söyler:** "Hough Lines & Circles: 15 circles · 3.1 ms · mode=Circles, …". Bulunan T ya da sayı en başta, sonra süre, en son parametreler; satır kesilse bile sonuç görünür. Tam metin ipucunda (tooltip).
+- **Parametre formu yalnızca seçili modun kontrollerini gösterir** (Hough'ta Circles iken çizgi ayarları gizli). Bulunan değerler (Otsu T) gizlenmez, devre dışı görünür.
+- **Ondalık ayraç:** sistem Türkçe olsa da arayüz "0.70" gösterir. Pencere ve alt widget'lar İngilizce sayı biçimiyle oluşturulur.
+- **Watershed:** su baskını gürültüsü bastırılmış (Gaussian σ = 2.5) bir kopya üzerinde yapılır. OpenCV'nin watershed'i komşu pikseller arasındaki renk farkına göre ilerler; ham fotoğraftaki gürültü çentikli sınırlar yaratıyordu.
+- **Kamera:** açılamazsa ya da kare gelmezse Windows'taki izin ayarının yerini adım adım söyleyen bir mesaj çıkar.
+- **Menüler:** File → Recent, File → Export Comparison (Original | Result tek görüntü), Help → Quick Start (F1), Help → Keyboard Shortcuts.
+- **Teslim:** `tools/make_submission.py --from-ci` exe'yi HEAD commit'inin yeşil Windows build'inden indirir, README.pdf'in en fazla 2 sayfa olduğunu ve zip yapısını kontrol eder.
+
 ### Dock'lar
 - **Histogram:** aktif paneli izler; Original'a tıklarsan Original'ın, Result'a tıklarsan Result'ın histogramı görünür (PDF'teki "Show histogram of current panel").
   - Y ekseni "% of pixels". Gri görüntüde tek eğri, renklide B/G/R eğrileri çizilir.
@@ -634,3 +643,8 @@ Sonuç, köşegenlerle orta çizgiden oluşan klasik "X" şekli. Dikdörtgenin o
 35. **"Renkli görüntüde neden Lab'da k-means?"** — Lab'da iki renk arasındaki mesafe, gözün algıladığı farka RGB'den daha yakın; kümeler daha anlamlı oluyor.
 36. **"OpenCV'de hue neden 0–179?"** — 8 bit 255'e kadar sayabilir; 360 derece sığmadığı için açı ikiye bölünür.
 37. **"Pencil sketch'te bölme ne işe yarıyor?"** — gri / (255 − bulanık negatif). Düz yerlerde oran ~1 (beyaz kâğıt), kenarlarda oran düşer, kalem çizgisi oluşur.
+
+**Phase 4**
+
+38. **"Watershed'i neden bulanık bir kopya üzerinde çalıştırdın?"** — OpenCV'nin watershed'i komşu pikseller arasındaki farkla ilerliyor. Gürültü bu farkları rastgele büyütüp sınırları çentikli yapıyordu. Bulanıklık gürültüyü bastırıyor, gerçek kenarlar ise kalıyor; sayı yine 15.
+39. **"Histogramda 0 ve 255 neden çubuk olarak çiziliyor?"** — İkili bir görüntüde sadece iki seviye var. İnce bir çizgi eksen kenarıyla üst üste biniyordu; eksene pay verip az seviyeli histogramları çubuk olarak çiziyorum.
