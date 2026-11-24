@@ -311,8 +311,7 @@ class OperationPanel(QWidget):
     def set_chain(self, steps: int) -> None:
         """Number of steps since the Original: the next operation applies on top of them."""
         self._chain_steps = steps
-        self.chain_text.setText(f"Applies to the current Result ({steps} step{'s' if steps != 1 else ''} "
-                                "since the Original).")
+        self.chain_text.setText(f"Applies to the current Result ({steps} step{'s' if steps != 1 else ''})")
         self._refresh_buttons()
 
     def set_image_size(self, size: tuple[int, int] | None) -> None:

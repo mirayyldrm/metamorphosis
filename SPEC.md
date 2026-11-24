@@ -502,7 +502,7 @@ These override anything below that conflicts with them. Don't ask about them aga
 - **Phase 0 checkpoint (23 Nov):**
   - **OpenCV 5.1** stays (it's what pip installs for Python 3.14). The README states the OpenCV version used.
   - **"Show code" snippets** in the Theory dock may only use calls that also exist in **OpenCV 4.x**, because the slides' code is 4.x. A test executes every snippet and checks its `cv2.*` calls against a 4.x allowlist.
-  - **Image panels:** Original and Result are always the same width (50/50) and shown at the **same scale**. Synced zoom & pan is **on by default** (View → Sync Zoom & Pan).
+  - **Image panels:** Original and Result are always the same width (50/50) and shown at the **same scale** when they have the same size (see the 24 Nov update for different sizes). Synced zoom & pan is **on by default** (View → Sync Zoom & Pan).
   - **γ slider** is logarithmic, so γ = 1 sits near the middle; the spin box next to it is unchanged.
   - The bottom docks are not draggable (Qt 6.12 tab-bar bug); they can be shown or hidden from View → Docks.
   - PySide6-Essentials, WebP quality 100 = lossless and the persistent matplotlib font cache are accepted.
@@ -513,6 +513,10 @@ These override anything below that conflicts with them. Don't ask about them aga
   - The status bar says "PSNR vs Original".
   - Escher Lab's connected components gets a minimum-area filter and shows the object count clearly.
   - `docs/WINDOWS_TEST_TR.md`: a 10–15 minute manual test checklist for the Windows exe (Turkish).
+- **Mac test (Miray, 24 Nov):** chaining stays, but it must be visible and easy to undo.
+  - The Result header lists the steps since the Original ("Grayscale → Rotation 30° → Scale ×2", or "N steps") with a one-click **Start from Original** (an undoable Reset). The same notice and button appear above Apply while the Result has steps.
+  - Synced zoom: same-size images share one scale; when the sizes differ, each panel fits itself and zoom/pan follow relatively.
+  - Scale with Uniform on reports sy = sx everywhere. Saturation & Brightness works in float HSV (a = b = 1 is the identity).
 - **Phase 1 checkpoint:**
   - Histogram Equalization has parameters (method, color channel), so it is applied with Apply, not on click.
   - Threshold defaults to Otsu. Sobel is one operation whose Output choice is X (default), Y, magnitude or direction.

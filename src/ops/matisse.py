@@ -237,7 +237,7 @@ def adjust_sv(img: np.ndarray, sat: float, val: float) -> np.ndarray:
 
 register(Operation(
     id="matisse.sv", name="Saturation & Brightness (HSV)", section="matisse", chapter=CH6,
-    formula=r"$S' = \min(255,\ a\,S),\qquad V' = \min(255,\ b\,V)$",
+    formula=r"$S' = \min(1,\ a\,S),\qquad V' = \min(1,\ b\,V)\qquad (S, V \in [0, 1])$",
     summary="Scales saturation and value in HSV while keeping hue: colors get more vivid (a > 1) or washed out "
             "(a < 1) without shifting toward another color.",
     params=(Param("sat", "Saturation × a", "float", 1.5, 0.1, 4.0, 0.01, widget="slider", scale="log",

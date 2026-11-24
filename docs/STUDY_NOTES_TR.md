@@ -100,6 +100,13 @@ Girdi görüntüsü **asla değiştirilmez**.
 - **matrix:** tıklanan hücrelerden oluşan ızgara. Hit-or-miss'te 1 / · / −1, özel SE'de 1 / ·.
 - **Görüntüye tıklama:** region growing'in seed noktası, Original ya da Result'a tıklayarak seçilir (`Operation.click`). Koordinat kutularının aralığı 0..W−1 ve 0..H−1'dir.
 
+### Zincirleme artık görünür (Mac testi sonrası)
+- İşlemler Result üzerine zincirlenir; threshold → erode gibi akışlar bunun için gerekli. Ama bunu fark etmemek yanıltıcıydı: bir kez Grayscale uygulayınca sonraki her şey gri çıkıyordu.
+- Artık **Result başlığı** Original'dan bu yana yapılan adımları gösteriyor ("Grayscale → Rotation 30° → Scale ×2"; uzunsa "5 steps"; tam liste ipucunda). Yanında **↺ Start from Original** düğmesi var. Reset ile aynı iş, geri alınabilir.
+- Result'ta adım varken bir işlem seçilince **Apply'ın üstünde** "Applies to the current Result (3 steps since the Original)" yazıyor; aynı düğme orada da var.
+- **Senkron zoom:** boyutlar aynıysa ortak ölçek. Farklıysa (döndürme, büyütme sonrası) her panel kendine sığar; zoom ve pan göreli eşlenir. Büyük bir Result artık Original'ı nokta kadar küçültmez.
+- **Saturation & Brightness** float HSV'de hesaplanıyor. OpenCV'nin 8-bit HSV'si renk tonunu 0–179'a yuvarladığı için a = b = 1 bile renkleri 2–3 seviye kaydırıyordu; artık birebir aynı kalıyor.
+
 ### Phase 4 notları
 - **Durum satırı önce sonucu söyler:** "Hough Lines & Circles: 15 circles · 3.1 ms · mode=Circles, …". Bulunan T ya da sayı en başta, sonra süre, en son parametreler; satır kesilse bile sonuç görünür. Tam metin ipucunda (tooltip).
 - **Parametre formu yalnızca seçili modun kontrollerini gösterir** (Hough'ta Circles iken çizgi ayarları gizli). Bulunan değerler (Otsu T) gizlenmez, devre dışı görünür.
@@ -648,3 +655,4 @@ Sonuç, köşegenlerle orta çizgiden oluşan klasik "X" şekli. Dikdörtgenin o
 
 38. **"Watershed'i neden bulanık bir kopya üzerinde çalıştırdın?"** — OpenCV'nin watershed'i komşu pikseller arasındaki farkla ilerliyor. Gürültü bu farkları rastgele büyütüp sınırları çentikli yapıyordu. Bulanıklık gürültüyü bastırıyor, gerçek kenarlar ise kalıyor; sayı yine 15.
 39. **"Histogramda 0 ve 255 neden çubuk olarak çiziliyor?"** — İkili bir görüntüde sadece iki seviye var. İnce bir çizgi eksen kenarıyla üst üste biniyordu; eksene pay verip az seviyeli histogramları çubuk olarak çiziyorum.
+40. **"Bir işlemi uyguladım, sonraki işlemler neden hep o sonucun üstünde çalışıyor?"** — Bilerek: zincirleme, threshold → opening gibi akışlar için gerekli. Result başlığı hangi adımların uygulandığını gösteriyor; "Start from Original" tek tıkla baştan başlatıyor (Ctrl+Z ile geri alınabilir).
