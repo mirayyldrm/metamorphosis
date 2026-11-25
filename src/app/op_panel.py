@@ -36,6 +36,7 @@ class OperationPanel(QWidget):
         self._colors = colors
         self._op: Operation | None = None
         self._form: ParamForm | None = None
+        self._applied: dict[str, Any] = {}  # the controls' values at selection or the last Apply (Cancel restores them)
         self._has_image = False
         self._image_size: tuple[int, int] | None = None
         self._dirty = False
@@ -119,6 +120,15 @@ class OperationPanel(QWidget):
         notice.addWidget(start)
         self.chain_notice.setVisible(False)
         self._chain_steps = 0
+        # What the last run found (T, a count) and tips ("threshold first"): kept here, not only in the status bar.
+        self.note = QLabel("")
+        self.note.setObjectName("ResultNote")
+        self.note.setWordWrap(True)
+        self.note.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        self.note.setVisible(False)
+        note_box = QVBoxLayout()
+        note_box.setContentsMargins(14, 6, 14, 0)
+        note_box.addWidget(self.note)
         buttons = QWidget()
         row2 = QHBoxLayout(buttons)
         row2.setContentsMargins(14, 6, 14, 12)
@@ -139,9 +149,10 @@ class OperationPanel(QWidget):
         split.setObjectName("SideSplit")
         split.addWidget(self.tree)
         split.addWidget(scroll)
-        split.setStretchFactor(0, 1)
-        split.setStretchFactor(1, 1)
+        split.setStretchFactor(0, 2)  # a bit more room for the parameters than for the list
+        split.setStretchFactor(1, 3)
         lay.addWidget(split, 1)
+        lay.addLayout(note_box)
         lay.addWidget(self.chain_notice)
         lay.addWidget(buttons)
 
@@ -224,6 +235,7 @@ class OperationPanel(QWidget):
         if self._dirty:
             self._cancel()
         self._op = op
+        self.set_note("")
         if self._form is not None:
             self._form.setParent(None)
             self._form.deleteLater()
@@ -236,6 +248,7 @@ class OperationPanel(QWidget):
             self._form = ParamForm(op, self._image_size)
             self._form.changed.connect(self._params_changed)
             self.form_host.addWidget(self._form)
+            self._applied = self._form.values()
         self._sync_tree_selection(op)
         self._apply_local_style()
         self._refresh_buttons()
@@ -292,13 +305,20 @@ class OperationPanel(QWidget):
             self.instantTriggered.emit(self._op)
         else:
             self._debounce.stop()
-            self.applyRequested.emit(self._op, self.params())
+            self._applied = self.params()
+            self.applyRequested.emit(self._op, self._applied)
             self._dirty = False
         self._refresh_buttons()
 
     def _cancel(self) -> None:
+        """Drop the preview and put the controls back where they were (nothing is added to History)."""
         self._debounce.stop()
         self._dirty = False
+        if self._form is not None and self._applied:
+            self._form.blockSignals(True)  # restoring the values must not start a new preview
+            self._form.set_values(self._applied)
+            self._form.blockSignals(False)
+            self.paramsEdited.emit(self._op, self.params())
         self.cancelRequested.emit()
         self._refresh_buttons()
 
@@ -306,7 +326,14 @@ class OperationPanel(QWidget):
     def set_image_loaded(self, loaded: bool) -> None:
         self._has_image = loaded
         self._dirty = False
+        self.set_note("")
         self._refresh_buttons()
+
+    def set_note(self, text: str) -> None:
+        """Show what the last preview/apply found and any tips (empty hides the note)."""
+        self.note.setText(text)
+        self.note.setToolTip(text)
+        self.note.setVisible(bool(text))
 
     def set_chain(self, steps: int) -> None:
         """Number of steps since the Original: the next operation applies on top of them."""

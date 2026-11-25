@@ -69,6 +69,7 @@ def accent_rules(accent: str) -> str:
     QPushButton[primary="true"] {{ background: {accent}; color: {on_accent(accent)}; border-color: {accent}; }}
     QPushButton[primary="true"]:hover {{ border-color: {accent}; }}
     QPushButton[primary="true"]:disabled {{ background: {rgba(accent, 0.35)}; color: {on_accent(accent)}; }}
+    #ResultNote {{ border-left: 3px solid {accent}; }}
     """
 
 
@@ -137,6 +138,7 @@ def stylesheet(c: ThemeColors) -> str:
     #PanelTitle, #SectionLabel {{ color: {c.muted}; font-size: 11px; font-weight: 700; letter-spacing: 1px; }}
     #PanelInfo, #Muted {{ color: {c.muted}; }}
     #ChainLabel {{ color: {c.text}; font-weight: 600; padding-left: 4px; }}
+    #ResultNote {{ color: {c.text}; background: {c.bg}; border-left: 3px solid {c.accent}; border-radius: 3px; padding: 5px 8px; }}
     QPushButton#StartButton {{ padding: 2px 10px; border-color: {c.accent}; }}
     #OpTitle {{ font-size: 15px; font-weight: 600; }}
     #EmptyTitle {{ font-size: 16px; font-weight: 600; }}

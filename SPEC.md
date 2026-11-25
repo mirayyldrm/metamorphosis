@@ -518,6 +518,16 @@ These override anything below that conflicts with them. Don't ask about them aga
   - Synced zoom: same-size images share one scale; when the sizes differ, each panel fits itself and zoom/pan follow relatively.
   - Scale with Uniform on reports sy = sx everywhere. Saturation & Brightness works in float HSV (a = b = 1 is the identity).
   - A **Samples ▾** button next to Open in the toolbar lists the 7 samples (same as File → Open Sample): on macOS the menu bar is at the top of the screen and was easy to miss.
+- **Mac test 2 (Miray, 25 Nov):**
+  - Status bar: the left line is shortened with '…' (full text in its tooltip) and never runs under the right-hand fields. What a run found (T, counts) and tips ("threshold first") also stay in a note above Apply.
+  - Cancel adds nothing to History and puts the controls back to their last applied values; an Apply that leaves the Result unchanged (γ = 1) adds no step.
+  - Shape algorithms that need a binary image (hole filling, connected components, convex hull, hit-or-miss, thinning, skeleton) threshold a non-binary input first: method (Otsu, Iterative, Manual T) and invert are parameters; the T used is shown in the panel and on the histogram.
+  - Intensity slicing: background level 50 in Binary mode (the slide's `intensity_slice_binary` example); [A, B] is shaded on the histogram with the share of pixels inside.
+  - Hough lines: fixed for OpenCV 5's `HoughLinesP` output shape; a hint appears when nothing is found.
+  - Region growing measures color similarity as the Lab difference ΔE on color images.
+  - Top-hat / black-hat: B defaults to a 41×41 rectangle (the slide's rice example) and the result is stretched for display by default (raw and equalized also available).
+  - Hue segmentation draws the 0–179 hue strip under its sliders; color slicing picks its prototype from a click on the image and shows it in a swatch.
+  - The camera message is platform-specific (Windows Settings vs macOS System Settings → Privacy & Security → Camera).
 - **Phase 1 checkpoint:**
   - Histogram Equalization has parameters (method, color channel), so it is applied with Apply, not on click.
   - Threshold defaults to Otsu. Sobel is one operation whose Output choice is X (default), Y, magnitude or direction.

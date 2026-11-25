@@ -129,15 +129,16 @@ register(Operation(
     id="matisse.hue", name="Hue Segmentation (HSV)", section="matisse", chapter=CH6,
     formula=r"$\mathrm{mask} = [\,H_{lo} \leq H \leq H_{hi}\,] \wedge [\,S \geq S_{min}\,] \wedge [\,V \geq V_{min}\,]$",
     summary="Selects colors by hue, which doesn't change much with lighting — easier than thresholding R, G and B. "
-            "OpenCV stores hue as 0–179 (degrees ÷ 2). The S and V minimums drop grays and dark pixels, whose hue "
-            "is meaningless. Try the color wheel.",
+            "OpenCV stores hue as 0–179 (degrees ÷ 2): red 0, yellow 30, green 60, cyan 90, blue 120, magenta 150 — "
+            "the strip under the sliders shows the selected range. The S and V minimums drop grays and dark pixels, "
+            "whose hue is meaningless. Try the color wheel.",
     params=(Param("h_lo", "Hue from (0–179)", "int", 35, 0, 179, 1, widget="slider", tooltip="Start of the hue range"),
             Param("h_hi", "Hue to (0–179)", "int", 85, 0, 179, 1, widget="slider",
                   tooltip="End of the hue range; smaller than 'from' wraps around red"),
             Param("s_min", "Min saturation", "int", 60, 0, 255, 1, widget="slider", tooltip="Drop grayish pixels"),
             Param("v_min", "Min value", "int", 40, 0, 255, 1, widget="slider", tooltip="Drop dark pixels"),
             Param("output", "Show", "choice", HUE_OUT[0], choices=HUE_OUT, tooltip="How to show the selection")),
-    fn=hue_segment,
+    fn=hue_segment, hue_strip=("h_lo", "h_hi"),
     code=lambda p: source(hue_segment, call=f"result = hue_segment(img, {p['h_lo']}, {p['h_hi']}, {p['s_min']}, "
                                              f"{p['v_min']}, {p['output']!r})"),
     tooltip="Select a hue range with a live mask",
@@ -162,17 +163,18 @@ register(Operation(
     id="matisse.color_slice", name="Color Slicing", section="matisse", chapter=CH6,
     formula=r"$s_i = r_i\ \ \mathrm{if}\ \ \sum_j (r_j - a_j)^2 \leq R_0^2,\ \ \mathrm{else}\ \ 0.5$",
     summary="Keeps the colors close to a prototype color a = (R, G, B) — inside a cube of side W or a sphere of "
-            "radius R₀ in RGB space — and turns everything else neutral gray, like the slide example.",
+            "radius R₀ in RGB space — and turns everything else neutral gray, like the slide example. Click the "
+            "image to pick the prototype from a pixel; the box under the sliders shows it.",
     params=(Param("r", "Prototype R", "int", 200, 0, 255, 1, widget="slider", tooltip="Red of the prototype"),
             Param("g", "Prototype G", "int", 60, 0, 255, 1, widget="slider", tooltip="Green of the prototype"),
             Param("b", "Prototype B", "int", 60, 0, 255, 1, widget="slider", tooltip="Blue of the prototype"),
             Param("width", "W (cube side) / R₀ (sphere radius)", "int", 120, 1, 442, 1, widget="slider",
                   tooltip="How far a color may be from the prototype"),
             Param("shape", "Region", "choice", "Sphere", choices=("Sphere", "Cube"), tooltip="Distance rule")),
-    fn=color_slice,
+    fn=color_slice, pick=("r", "g", "b"),
     code=lambda p: source(color_slice, call=f"result = color_slice(img, {p['r']}, {p['g']}, {p['b']}, {p['width']}, "
                                              f"{p['shape']!r})"),
-    tooltip="Keep colors near a prototype color",
+    tooltip="Keep colors near a prototype color — click the image to pick it",
 ))
 
 

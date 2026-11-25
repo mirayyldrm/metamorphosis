@@ -16,7 +16,7 @@ from app.docks.theory import TheoryPanel
 from app.empty_state import empty_state, result_placeholder
 from app.docks.histogram import HistogramPanel
 from app.dialogs.shootout import ShootoutDialog
-from app.dialogs.webcam import CAMERA_HELP, WebcamDialog, open_camera
+from app.dialogs.webcam import WebcamDialog, camera_help, open_camera
 from app.docks.history import HistoryPanel
 from app.docks.inspector import InspectorPanel
 from app.compare import VIEW_MODES, CompareMixin
@@ -28,6 +28,7 @@ from app.worker import OpRunner
 from app.icon import app_icon, draw_strip
 from app.image_view import ImagePanel, ViewSync
 from app.op_panel import OperationPanel
+from app.status_bar import StatusBar
 from core.registry import Operation, OpResult
 from core.samples import SAMPLES
 from core.state import ImageState
@@ -273,11 +274,12 @@ class MainWindow(CompareMixin, PipelineActionsMixin, OperationFlowMixin, FileAct
         self._update_theme_button()
 
     def _build_statusbar(self) -> None:
-        sb = self.statusBar()
+        sb = StatusBar(self)
+        self.setStatusBar(sb)
+        self.sb_last = sb.line  # left: the last operation or a short message, shortened with '…' to fit
         self.sb_size = QLabel("No image")
         self.sb_cursor = QLabel("")
         self.sb_zoom = QLabel("")
-        self.sb_last = QLabel("")
         self.sb_busy = QProgressBar()
         self.sb_busy.setRange(0, 0)  # indeterminate: "working…"
         self.sb_busy.setFixedWidth(90)
@@ -286,9 +288,9 @@ class MainWindow(CompareMixin, PipelineActionsMixin, OperationFlowMixin, FileAct
         sb.addPermanentWidget(self.sb_busy)
         self.sb_quality = QLabel("")
         self.sb_quality.setToolTip("Result compared with the Original (same size only)")
-        for w in (self.sb_size, self.sb_cursor, self.sb_zoom, self.sb_quality, self.sb_last):
+        for w in (self.sb_size, self.sb_cursor, self.sb_zoom, self.sb_quality):
             sb.addPermanentWidget(w)
-        sb.showMessage("Ready — open an image (Ctrl+O), drop one here, or load a sample.")
+        sb.set_last("Ready — open an image (Ctrl+O), drop one here, or load a sample.")
 
     # ----- view -------------------------------------------------------------
     def fit(self) -> None:
@@ -298,12 +300,17 @@ class MainWindow(CompareMixin, PipelineActionsMixin, OperationFlowMixin, FileAct
         self.view_sync.actual_size_all()
 
     def _image_clicked(self, x: int, y: int) -> None:
-        """Ops that take a point (region growing's seed) get it from a click on the image."""
+        """Ops that take a point (region growing's seed) or a color (color slicing) get it from a click."""
         op = self.op_panel._op
         if op is not None and op.click is not None:
             kx, ky = op.click
             self.op_panel.set_params({kx: x, ky: y})
             self.statusBar().showMessage(f"{op.name}: point set to ({x}, {y})", 4000)
+        img = self.state.current  # the operation's input
+        if op is not None and op.pick is not None and img is not None and 0 <= y < img.shape[0] and 0 <= x < img.shape[1]:
+            b, g, r = (int(img[y, x]),) * 3 if img.ndim == 2 else (int(v) for v in img[y, x])
+            self.op_panel.set_params(dict(zip(op.pick, (r, g, b))))
+            self.statusBar().showMessage(f"{op.name}: picked RGB ({r}, {g}, {b}) at ({x}, {y})", 4000)
 
     def _toggle_sync(self, on: bool) -> None:
         self.view_sync.set_enabled(on)
@@ -356,7 +363,7 @@ class MainWindow(CompareMixin, PipelineActionsMixin, OperationFlowMixin, FileAct
             self.act_webcam.setEnabled(False)
             self.act_webcam.setText("Webcam Live Mode (no camera found)")
             QMessageBox.warning(self, "Camera not available",
-                                "No camera could be opened, so live mode is disabled for now.\n\n" + CAMERA_HELP)
+                                "No camera could be opened, so live mode is disabled for now.\n\n" + camera_help())
             return None
         dialog = WebcamDialog(capture, lambda: (self.op_panel._op, self.op_panel.params()),
                               lambda frame: self.load_image(frame, "Webcam snapshot", None, []), self)

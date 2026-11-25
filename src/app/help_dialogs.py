@@ -34,7 +34,7 @@ SHORTCUTS = [
     ("F", "Fit both images"),
     ("1", "Actual size (100 %)"),
     ("Mouse wheel / drag", "Zoom / pan (both panels follow when Sync is on)"),
-    ("Click on the image", "Set the seed of Region Growing"),
+    ("Click on the image", "Set the seed of Region Growing / pick the color of Color Slicing"),
     ("F1", "Quick start"),
 ]
 

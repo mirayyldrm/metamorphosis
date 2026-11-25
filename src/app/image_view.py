@@ -11,6 +11,7 @@ from PySide6.QtGui import QColor, QFont, QImage, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (QFrame, QGraphicsPixmapItem, QGraphicsScene, QGraphicsView, QHBoxLayout, QLabel,
                                QPushButton, QSlider, QStackedWidget, QVBoxLayout, QWidget)
 
+from app.elided_label import ElidedLabel
 from core.utils import describe
 
 MIN_ZOOM, MAX_ZOOM = 0.02, 64.0
@@ -323,18 +324,18 @@ class ImagePanel(QFrame):
         self.split_slider.setVisible(False)
         header = QHBoxLayout()
         header.setContentsMargins(12, 8, 12, 6)
+        header.setSpacing(10)
         header.addWidget(self.title)
-        self.chain = QLabel("")
+        self.chain = ElidedLabel("")  # shortened with '…' so it never runs into the button or the size
         self.chain.setObjectName("ChainLabel")
-        self.chain.setVisible(False)
+        self.chain.setMinimumWidth(40)
         self.start_btn = QPushButton("↺ Start from Original")
         self.start_btn.setObjectName("StartButton")
         self.start_btn.setToolTip("Go back to the Original (like Reset; Ctrl+Z undoes it)")
         self.start_btn.clicked.connect(self.startFromOriginal)
         self.start_btn.setVisible(False)
-        header.addWidget(self.chain)
+        header.addWidget(self.chain, 1)  # also the stretch that keeps the size on the right
         header.addWidget(self.start_btn)
-        header.addStretch(1)
         header.addWidget(self.split_slider)
         header.addWidget(self.info)
         self.view = ImageView()
@@ -361,7 +362,6 @@ class ImagePanel(QFrame):
         """Steps applied since the Original ('' hides the label and the button)."""
         self.chain.setText(f"·  {text}" if text else "")
         self.chain.setToolTip(tooltip)
-        self.chain.setVisible(bool(text))
         self.start_btn.setVisible(bool(text))
 
     def set_title(self, text: str | None = None) -> None:

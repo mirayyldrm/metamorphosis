@@ -183,7 +183,7 @@ def hough_lines(gray: np.ndarray, votes: int, min_length: int, max_gap: int) -> 
     edges = cv2.Canny(cv2.GaussianBlur(gray, (5, 5), 0), 50, 150)
     lines = cv2.HoughLinesP(edges, 1, np.pi / 180, votes, minLineLength=min_length, maxLineGap=max_gap)
     out = cv2.cvtColor(gray // 2, cv2.COLOR_GRAY2BGR)
-    lines = [] if lines is None else lines[:, 0]
+    lines = [] if lines is None else lines.reshape(-1, 4)  # (N, 1, 4) in OpenCV 4, (N, 4) in 5
     for x1, y1, x2, y2 in lines:
         cv2.line(out, (int(x1), int(y1)), (int(x2), int(y2)), (39, 162, 201), 2, cv2.LINE_AA)
     cv2.rectangle(out, (0, 0), (150, 28), (0, 0, 0), -1)
@@ -219,7 +219,11 @@ def _hough_info(gray: np.ndarray, p: dict) -> dict:
     else:
         n = hough_circles(gray, p["min_dist"], p["acc"], p["min_r"], p["max_r"])[1]
     word = "lines" if p["mode"] == "Lines" else "circles"
-    return {f"{word.capitalize()} found": n, "_note": f"{n} {word}"}
+    note = f"{n} {word}"
+    if n == 0:
+        note += (" — try lower line votes or a shorter min line length" if p["mode"] == "Lines"
+                 else " — try lower circle votes or check the radius range")
+    return {f"{word.capitalize()} found": n, "_note": note}
 
 
 def _hough_code(p: dict) -> str:
@@ -255,17 +259,25 @@ register(Operation(
 
 
 # ----- region growing -------------------------------------------------------------------------
-def region_grow(gray: np.ndarray, seed: tuple[int, int], tolerance: int, connectivity: int) -> np.ndarray:
-    """Grow from the seed while |f − f(seed)| ≤ tolerance, through 4- or 8-connected neighbours."""
-    h, w = gray.shape
-    mask = np.zeros((h + 2, w + 2), np.uint8)
-    flags = connectivity | cv2.FLOODFILL_MASK_ONLY | cv2.FLOODFILL_FIXED_RANGE | (255 << 8)
-    cv2.floodFill(gray.copy(), mask, seed, 0, tolerance, tolerance, flags)
-    return mask[1:-1, 1:-1]
+def similarity_distance(img: np.ndarray, seed: tuple[int, int]) -> np.ndarray:
+    """Distance of every pixel to the seed: |f − f(seed)| for gray, the Lab color difference ΔE for color."""
+    if img.ndim == 2:
+        return np.abs(img.astype(np.float32) - float(img[seed[1], seed[0]]))
+    lab = cv2.cvtColor(img, cv2.COLOR_BGR2LAB).astype(np.float32)
+    lab[..., 0] *= 100.0 / 255.0          # 8-bit Lab: L is stored as 0–255, a and b with +128
+    lab[..., 1:] -= 128.0
+    return np.sqrt(((lab - lab[seed[1], seed[0]]) ** 2).sum(axis=2))
 
 
-def region_overlay(gray: np.ndarray, region: np.ndarray, seed: tuple[int, int]) -> np.ndarray:
-    out = cv2.cvtColor(gray, cv2.COLOR_GRAY2BGR)
+def region_grow(img: np.ndarray, seed: tuple[int, int], tolerance: float, connectivity: int) -> np.ndarray:
+    """The pixels within `tolerance` of the seed that are 4- or 8-connected to it (a 0/255 mask)."""
+    similar = (similarity_distance(img, seed) <= tolerance).astype(np.uint8)
+    _, labels = cv2.connectedComponents(similar, connectivity=connectivity)
+    return np.where(labels == labels[seed[1], seed[0]], 255, 0).astype(np.uint8)
+
+
+def region_overlay(img: np.ndarray, region: np.ndarray, seed: tuple[int, int]) -> np.ndarray:
+    out = img if img.ndim == 3 else cv2.cvtColor(img, cv2.COLOR_GRAY2BGR)
     tint = out.copy()
     tint[region > 0] = (39, 162, 201)
     out = cv2.addWeighted(out, 0.45, tint, 0.55, 0)
@@ -274,44 +286,49 @@ def region_overlay(gray: np.ndarray, region: np.ndarray, seed: tuple[int, int]) 
     return out
 
 
-def region_growing(gray: np.ndarray, seed_x: int = 190, seed_y: int = 250, tolerance: int = 20,
+def region_growing(img: np.ndarray, seed_x: int = 190, seed_y: int = 250, tolerance: int = 20,
                    connectivity: str = "8", output: str = "Overlay") -> np.ndarray:
-    h, w = gray.shape
+    h, w = img.shape[:2]
     seed = (min(max(seed_x, 0), w - 1), min(max(seed_y, 0), h - 1))
-    region = region_grow(gray, seed, tolerance, int(connectivity))
-    return region if output == "Mask" else region_overlay(gray, region, seed)
+    region = region_grow(img, seed, tolerance, int(connectivity))
+    return region if output == "Mask" else region_overlay(img, region, seed)
 
 
-def _grow_info(gray: np.ndarray, p: dict) -> dict:
-    h, w = gray.shape
+def _grow_info(img: np.ndarray, p: dict) -> dict:
+    h, w = img.shape[:2]
     seed = (min(max(p["seed_x"], 0), w - 1), min(max(p["seed_y"], 0), h - 1))
-    n = int(np.count_nonzero(region_grow(gray, seed, p["tolerance"], int(p["connectivity"]))))
-    return {"Seed": f"({seed[0]}, {seed[1]}), f = {int(gray[seed[1], seed[0]])}",
-            "Region": f"{n} px ({100 * n / gray.size:.1f} %)"}
+    n = int(np.count_nonzero(region_grow(img, seed, p["tolerance"], int(p["connectivity"]))))
+    value = img[seed[1], seed[0]]
+    seed_text = f"f = {int(value)}" if img.ndim == 2 else "(B, G, R) = ({}, {}, {})".format(*map(int, value))
+    rule = "|f − f(seed)| ≤ τ (gray levels)" if img.ndim == 2 else "Lab color difference ΔE ≤ τ"
+    return {"Seed": f"({seed[0]}, {seed[1]}), {seed_text}", "Similarity": rule,
+            "Region": f"{n} px ({100 * n / (h * w):.1f} %)", "_note": f"region: {100 * n / (h * w):.1f} % of the image"}
 
 
 def _grow_code(p: dict) -> str:
     seed = f"(min(max({p['seed_x']}, 0), img.shape[1] - 1), min(max({p['seed_y']}, 0), img.shape[0] - 1))"
     call = f"seed = {seed}\nregion = region_grow(img, seed, {p['tolerance']}, {p['connectivity']})\n"
     if p["output"] == "Mask":
-        return source(region_grow, call=call + "result = region")
-    return source(region_grow, region_overlay, call=call + "result = region_overlay(img, region, seed)")
+        return source(similarity_distance, region_grow, call=call + "result = region")
+    return source(similarity_distance, region_grow, region_overlay,
+                  call=call + "result = region_overlay(img, region, seed)")
 
 
 register(Operation(
     id="mondrian.region", name="Region Growing (click a seed)", section="mondrian", chapter=CH5,
-    formula=r"$R = \{\,p\ \mathrm{connected\ to\ seed} : |f(p) - f(\mathrm{seed})| \leq \tau\,\}$",
-    summary="Click on the image to place the seed. The region grows to every neighbour whose value is within the "
-            "tolerance τ of the seed's value. 4-connectivity grows through edges only, 8-connectivity also "
-            "through corners (Ch.2 neighbours).",
+    formula=r"$R = \{\,p\ \mathrm{connected\ to\ seed} : d(p, \mathrm{seed}) \leq \tau\,\}$",
+    summary="Click on the image to place the seed. The region grows to every neighbour within the tolerance τ of "
+            "the seed: on gray images d = |f(p) − f(seed)|; on color images d is the Lab color difference ΔE "
+            "(color similarity is one of the slide's growing criteria), so a red and a green of the same gray "
+            "level stay apart. 4-connectivity grows through edges only, 8-connectivity also through corners.",
     params=(Param("seed_x", "Seed x (click the image)", "int", 190, 0, 20000, 1, bound="x", tooltip="Column of the seed"),
             Param("seed_y", "Seed y", "int", 250, 0, 20000, 1, bound="y", tooltip="Row of the seed"),
-            Param("tolerance", "Tolerance τ", "int", 20, 0, 255, 1, widget="slider",
-                  tooltip="How far from the seed's value a pixel may be"),
+            Param("tolerance", "Tolerance τ (gray levels or ΔE)", "int", 12, 0, 255, 1, widget="slider",
+                  tooltip="How far from the seed a pixel may be: gray levels, or the Lab difference ΔE for color"),
             Param("connectivity", "Connectivity", "choice", "8", choices=("4", "8"), tooltip="4 or 8 neighbours"),
             Param("output", "Show", "choice", "Overlay", choices=("Overlay", "Mask"),
                   tooltip="Tinted region over the image, or a binary mask")),
-    fn=region_growing, input_kind="gray", info=_grow_info, code=_grow_code, click=("seed_x", "seed_y"),
+    fn=region_growing, info=_grow_info, code=_grow_code, click=("seed_x", "seed_y"),
     tooltip="Grow a region from a clicked seed point",
 ))
 

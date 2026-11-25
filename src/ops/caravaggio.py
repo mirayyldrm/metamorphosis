@@ -53,32 +53,45 @@ register(Operation(
 SLICE_MODES = ("Binary (highlight range)", "Retain background")
 
 
-def slice_lut(lo: int, hi: int, mode: str, level: int) -> np.ndarray:
+def slice_lut(lo: int, hi: int, mode: str, level: int, background: int = 50) -> np.ndarray:
     inside = (R >= min(lo, hi)) & (R <= max(lo, hi))
-    other = 0 if mode == SLICE_MODES[0] else R
+    other = background if mode == SLICE_MODES[0] else R
     return np.where(inside, level, other).astype(np.uint8)
 
 
 def intensity_slicing(img: np.ndarray, lo: int = 100, hi: int = 180, mode: str = SLICE_MODES[0],
-                      level: int = 255) -> np.ndarray:
-    return cv2.LUT(img, slice_lut(lo, hi, mode, level))
+                      level: int = 255, background: int = 50) -> np.ndarray:
+    return cv2.LUT(img, slice_lut(lo, hi, mode, level, background))
+
+
+def _slice_info(gray: np.ndarray, p: dict) -> dict:
+    a, b = min(p["lo"], p["hi"]), max(p["lo"], p["hi"])
+    share = 100.0 * np.count_nonzero((gray >= a) & (gray <= b)) / gray.size
+    note = f"{share:.1f} % of the pixels are in [{a}, {b}]"
+    if share == 0:
+        note += f" — the input only has levels {int(gray.min())}–{int(gray.max())}"
+    return {"In range": f"{share:.1f} %", "_note": note, "_input": gray, "_range": (a, b)}
 
 
 register(Operation(
     id="lab.slicing", name="Intensity-Level Slicing", section="caravaggio", chapter=CH3,
-    formula=r"$s = L_h\ \ \mathrm{if}\ \ A \leq r \leq B,\ \ \mathrm{else}\ \ 0\ \ \mathrm{(or}\ r\mathrm{)}$",
-    summary="Highlights one range of intensities [A, B]. Binary mode sets everything else to black, like the "
-            "slide's first function; Retain background keeps the other pixels unchanged (the second function).",
+    formula=r"$s = L_h\ \ \mathrm{if}\ \ A \leq r \leq B,\ \ \mathrm{else}\ \ L_b\ \ \mathrm{(or}\ r\mathrm{)}$",
+    summary="Highlights one range of intensities [A, B], shaded on the histogram with the share of pixels inside "
+            "it. Binary mode sets everything else to the background level L_b (50, as in the slide's "
+            "intensity_slice_binary example); Retain background keeps the other pixels unchanged. If [A, B] holds "
+            "almost no pixels, Binary mode shows an almost uniform image: check the histogram.",
     params=(Param("lo", "A (range start)", "int", 100, 0, 255, 1, tooltip="Lowest highlighted intensity"),
             Param("hi", "B (range end)", "int", 180, 0, 255, 1, tooltip="Highest highlighted intensity"),
             Param("mode", "Outside the range", "choice", SLICE_MODES[0], choices=SLICE_MODES,
                   tooltip="Binary: others become 0; Retain background: others stay as they are"),
-            Param("level", "Highlight level", "int", 255, 0, 255, 1, tooltip="Output value inside [A, B]")),
-    fn=intensity_slicing, input_kind="gray",
-    curve=lambda img, p: (R, slice_lut(p["lo"], p["hi"], p["mode"], p["level"])),
+            Param("level", "Highlight level L_h", "int", 255, 0, 255, 1, tooltip="Output value inside [A, B]"),
+            Param("background", "Background level L_b", "int", 50, 0, 255, 1, active_when=("mode", (SLICE_MODES[0],)),
+                  tooltip="Output value outside [A, B] in Binary mode (the slide's example uses 50)")),
+    fn=intensity_slicing, input_kind="gray", info=_slice_info,
+    curve=lambda img, p: (R, slice_lut(p["lo"], p["hi"], p["mode"], p["level"], p["background"])),
     code=lambda p: ("r = np.arange(256)\n"
                     f"inside = (r >= {min(p['lo'], p['hi'])}) & (r <= {max(p['lo'], p['hi'])})\n"
-                    f"lut = np.where(inside, {p['level']}, {'0' if p['mode'] == SLICE_MODES[0] else 'r'})"
+                    f"lut = np.where(inside, {p['level']}, {p['background'] if p['mode'] == SLICE_MODES[0] else 'r'})"
                     ".astype(np.uint8)\n"
                     "result = cv2.LUT(img, lut)"),
     tooltip="Highlight a range of gray levels",

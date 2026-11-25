@@ -94,15 +94,23 @@ Exe'yi iki yoldan biriyle al:
   - Add Noise (Salt & pepper) → durum çubuğunda **"PSNR vs Original … dB"**.
 - [ ] **Tools → Filter Shoot-out:** önce **Square → hexagon tiling** + Add Noise (Salt & pepper, density 10). Pencerede **Median ★ best** (~33 dB, mean/Gaussian ~23 dB).
 - [ ] **Escher Lab:**
-  - Hole Filling → delikler dolar.
+  - Hole Filling → Apply → delikler dolar; Apply'ın üstündeki notta "Input already binary".
   - **Connected Components (count)** → **7 objects** (min area 50); min area'yı 0 yap → sayı artar (gürültü noktaları).
+  - **Touching discs** (gri) → Connected Components → notta "Input thresholded: Otsu, T = 121", histogramda T çizgisi.
+  - Low-contrast still life → Gradient / Top-hat / Black-hat → Apply → simsiyah değil; notta "values 0–58 stretched to 0–255".
 - [ ] **Mondrian Lab:**
   - **Touching discs** → Watershed → **15 objects**; Hough Circles → **15 circles**.
-  - Region Growing → görüntüye **tıkla**, seed oraya taşınır.
+  - Region Growing → görüntüye **tıkla**, seed oraya taşınır. Low-contrast still life'ta kırmızı üçgene tıkla → yalnızca üçgen boyanır (~%7.6).
+  - **Square → hexagon tiling** → Hough (Lines) → Apply → sol üstte **"30 lines"**, altın çizgiler.
   - Text örneğinde Adaptive Threshold → sağ alt köşe de okunur.
 - [ ] **Matisse Lab:**
   - Channel Viewer (HSI) → 2×2 ızgara.
-  - **Color wheel** → Hue Segmentation → sadece yeşiller renkli kalır.
+  - **Color wheel** → Hue Segmentation → sadece yeşiller renkli kalır; kaydırıcıların altında ton şeridi (35–85 parlak).
+  - Color Slicing → bir renk karesine **tıkla** → R, G, B o renge döner, küçük kutuda görünür.
+- [ ] **Durum satırı ve Cancel:**
+  - Low-contrast still life → Erode → Apply → Apply'ın üstündeki notta "Tip: threshold first …"; alttaki durum satırı "…" ile biter, kesilmez.
+  - Gamma'yı oynat → **Cancel** → History'ye adım eklenmez, γ kutusu eski değerine döner.
+  - Caravaggio Lab → Intensity-Level Slicing → A'yı 140 yap → histogramda [140, 180] gölgeli ve "%2.6"; arka plan koyu gri (50).
 - [ ] **Botticelli Atelier:** Pencil Sketch → "Show the steps" 4 adımı gösterir.
 - [ ] **Görünüm:**
   - Araç çubuğunda **Split (wipe)** → kaydırıcıyla Original/Result geçişi; **Difference** → |O − R|.
@@ -129,7 +137,7 @@ Otomatik testler webcam'i yalnızca **sahte bir kamerayla** denedi. Gerçek kame
   - Main penceredeki parametreyi değiştir (ör. T1) → sağdaki görüntü anında değişir.
   - **Snapshot → Original** → kare ana pencereye "Webcam snapshot" olarak gelir. Close → kamera ışığı söner.
 - [ ] **Windows izni kapalıysa** (Ayarlar → Gizlilik ve güvenlik → Kamera → "Masaüstü uygulamalarının kameraya erişmesine izin ver" kapalı):
-  - **"Camera not available"** mesajı çıkar ve bu ayarın yerini adım adım söyler. Uygulama kapanmaz.
+  - **"Camera not available"** mesajı çıkar ve **Windows'taki** ayarın yerini adım adım söyler (Mac'te macOS adımlarını söyler). Uygulama kapanmaz.
   - Ayarı aç, uygulamayı yeniden başlat → canlı mod çalışır.
 - [ ] **Kamera hiç yoksa:** mesaj çıkar, menü öğesi "Webcam Live Mode (no camera found)" olur ve devre dışı kalır.
 

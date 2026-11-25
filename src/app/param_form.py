@@ -9,6 +9,7 @@ from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QDoubleSpinBox, QGridLayout, QLabel, QPushButton, QSlider,
                                QSpinBox, QWidget)
 
+from app.param_extras import ColorSwatch, HueStrip
 from core.registry import Operation, Param
 
 
@@ -108,15 +109,37 @@ class ParamForm(QWidget):
         self._grid.setHorizontalSpacing(10)
         self._grid.setVerticalSpacing(6)
         self._row = 0
+        self.hue_strip: HueStrip | None = None
+        self.swatch: ColorSwatch | None = None
         for p in op.params:
             self._build(p)
+            self._add_extras(p.key)
         if image_size:
             self.set_image_size(*image_size)
         self._update_active()
+        self._update_extras()
 
     def _emit(self) -> None:
         self._update_active()
+        self._update_extras()
         self.changed.emit(self.values())
+
+    def _add_extras(self, key: str) -> None:
+        """The hue strip under the hue range, the color swatch under the picked color (see Operation)."""
+        if self.op.hue_strip and key == self.op.hue_strip[1]:
+            self.hue_strip = HueStrip()
+            self._grid.addWidget(self.hue_strip, self._row, 0, 1, 2)
+            self._row += 1
+        if self.op.pick and key == self.op.pick[2]:
+            self.swatch = ColorSwatch("click the image to pick a color")
+            self._grid.addWidget(self.swatch, self._row, 0, 1, 2)
+            self._row += 1
+
+    def _update_extras(self) -> None:
+        if self.hue_strip is not None and all(k in self._get for k in self.op.hue_strip):
+            self.hue_strip.set_range(*(self._get[k]() for k in self.op.hue_strip))
+        if self.swatch is not None and all(k in self._get for k in self.op.pick):
+            self.swatch.set_rgb(*(self._get[k]() for k in self.op.pick))
 
     def _place(self, p: Param, widgets: tuple[QWidget, ...]) -> None:
         for w in widgets:
@@ -201,6 +224,8 @@ class ParamForm(QWidget):
         elif p.kind == "choice":
             combo = QComboBox()
             combo.addItems(list(p.choices))
+            combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+            combo.setMinimumContentsLength(8)  # long choices are shortened, not cut off at the panel edge
             combo.currentTextChanged.connect(lambda _: self._emit())
             self._get[p.key] = combo.currentText
             self._set[p.key] = combo.setCurrentText

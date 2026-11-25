@@ -29,16 +29,18 @@ def _fmt(v) -> str:
     return str(v)
 
 
-def describe_run(op: Operation, res: OpResult, with_ms: bool = True) -> str:
+def describe_run(op: Operation, res: OpResult, with_ms: bool = True, with_notes: bool = True) -> str:
     """'Hough Lines & Circles: 15 circles · 3.1 ms · mode=Circles, votes=80' — the result first.
 
-    Values the op found itself (Otsu's T) and its note (a count, iterations) come right after the
-    name, then the time, then the remaining parameters, so a cut-off status line loses only parameters.
+    Values the op found itself (Otsu's T), its note (a count, iterations) and tips come right after the
+    name, then the time, then the remaining parameters, so a shortened status line loses only parameters.
     """
     found = op.found_values(res.params, res.info)
     result = [f"{k}={_fmt(v)}" for k, v in found.items()]
     if res.info.get("_note"):
         result.append(res.info["_note"])
+    if with_notes:
+        result += res.notes
     params = ", ".join(f"{k}={_fmt(v)}" for k, v in res.params.items() if k not in found)
     parts = [op.name + (": " + " · ".join(result) if result else "")]
     if with_ms:
@@ -46,6 +48,18 @@ def describe_run(op: Operation, res: OpResult, with_ms: bool = True) -> str:
     if params:
         parts.append(params)
     return " · ".join(parts)
+
+
+def run_note(op: Operation, res: OpResult) -> str:
+    """The note under the parameters: what the op found ('T = 141 · 12 objects') and tips, one per line."""
+    found = {} if res.info.get("_threshold") else op.found_values(res.params, res.info)  # T is in that line
+    facts = [f"{k} = {_fmt(v)}" for k, v in found.items()]
+    if res.info.get("_note"):
+        facts.append(res.info["_note"])
+    lines = [" · ".join(facts)] if facts else []
+    if res.info.get("_threshold"):  # how a shape algorithm made its input black and white
+        lines.append(res.info["_threshold"])
+    return "\n".join(lines + [n[:1].upper() + n[1:] for n in res.notes])
 
 
 class OperationFlowMixin:
@@ -110,15 +124,16 @@ class OperationFlowMixin:
         """Theory info/code and the threshold view on the histogram for a preview or apply."""
         if self.op_panel._op is op:  # pipelines apply ops that aren't the selected one
             self.theory.update_run(res.params, res.info)
-            self.op_panel.show_found(op.found_values(res.params, res.info), res.info.get("_note", ""))
-        if "T" in res.info and "_input" in res.info:
-            self.histogram.set_overlay(res.info["_input"], res.info["T"])
-        if res.notes:
-            self.statusBar().showMessage(f"{op.name}: {'; '.join(res.notes)}", 8000)
+            # The note next to a found value: its own (_found_note: "Otsu") or the run's (_note: "3 iterations").
+            note = res.info.get("_found_note", res.info.get("_note", ""))
+            self.op_panel.show_found(op.found_values(res.params, res.info), note)
+            self.op_panel.set_note(run_note(op, res))
+        if "_input" in res.info:  # the gray image that was thresholded or sliced, with T or the range [A, B]
+            self.histogram.set_overlay(res.info["_input"], res.info.get("T"), res.info.get("_range"))
 
     def apply_instant(self, op: Operation) -> None:
         self.cancel_preview()
-        self._submit(op, {}, lambda res: self._commit(op, res))
+        self._submit(op, {}, lambda res: self._commit_if_changed(op, res))
 
     def preview(self, op: Operation, params: dict) -> None:
         self._submit(op, params, lambda res: self._preview_ready(op, params, res))
@@ -134,20 +149,32 @@ class OperationFlowMixin:
         if self._preview and self._preview[0] is op and self._preview[1] == params:
             res = self._preview[2]
             self._preview = None
-            self._commit(op, res)
+            self._commit_if_changed(op, res)
             return
         self._preview = None
-        self._submit(op, params, lambda res: self._commit(op, res))
+        self._submit(op, params, lambda res: self._commit_if_changed(op, res))
 
     def cancel_preview(self) -> None:
         self.runner.cancel()  # a preview still being computed must not appear later
+        self.op_panel.set_note("")
         if self._preview is not None:
             self._preview = None
             self._result_changed()
             self._set_last("Preview cancelled")
 
+    def _commit_if_changed(self, op: Operation, res: OpResult) -> None:
+        """Apply from the panel: a run that leaves the Result exactly as it was (γ = 1) adds no History step."""
+        current = self.state.current
+        if current is not None and res.image.shape == current.shape and np.array_equal(res.image, current):
+            self._preview = None
+            self._show_run(op, res)
+            self._result_changed()
+            self._set_last(f"{op.name}: the Result did not change — nothing added to History")
+            return
+        self._commit(op, res)
+
     def _commit(self, op: Operation, res: OpResult) -> None:
-        entry = HistoryEntry(op.id, describe_run(op, res, with_ms=False), dict(res.params), res.ms)
+        entry = HistoryEntry(op.id, describe_run(op, res, with_ms=False, with_notes=False), dict(res.params), res.ms)
         self.state.commit(res.image, entry)
         self._show_run(op, res)
         self._result_changed()
@@ -188,8 +215,7 @@ class OperationFlowMixin:
 
     # ----- keeping the UI in step -------------------------------------------
     def _set_last(self, text: str) -> None:
-        self.sb_last.setText(text)
-        self.sb_last.setToolTip(text)
+        self.statusBar().set_last(text)
 
     def shown_result(self) -> np.ndarray | None:
         """The image in the Result panel: the preview if there is one, else the committed Result."""

@@ -10,9 +10,58 @@ import cv2
 import numpy as np
 
 from core.registry import Operation, Param, register, source
+from ops.morphology import iterative_global_threshold
 
 CH4 = "Ch.4 · Morphological image processing"
 SHAPES = ("Ellipse (disk)", "Rect", "Cross")
+
+
+# ----- black-and-white input for the shape algorithms ------------------------------------------
+BIN_METHODS = ("Otsu", "Iterative (Ch.5)", "Manual (fixed T)")
+
+
+def binarize(gray: np.ndarray, method: str, T: int, invert: bool) -> tuple[np.ndarray, float | None]:
+    """A 0/255 image passes through; any other gray image is thresholded first. Returns (binary, T used)."""
+    t = None
+    if np.isin(gray, (0, 255)).all():
+        binary = gray
+    elif method == "Otsu":
+        t, binary = cv2.threshold(gray, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
+    elif method == "Iterative (Ch.5)":
+        t, _, binary = iterative_global_threshold(gray)
+    else:
+        t, binary = cv2.threshold(gray, T, 255, cv2.THRESH_BINARY)
+    return (cv2.bitwise_not(binary) if invert else binary), t
+
+
+BIN_PARAMS = (
+    Param("binarize", "Threshold method", "choice", BIN_METHODS[0], choices=BIN_METHODS,
+          tooltip="These algorithms need a black-and-white image: a gray or color input is thresholded first "
+                  "with this method (a 0/255 input is used as it is)"),
+    Param("T", "T", "int", 128, 0, 255, 1, active_when=("binarize", (BIN_METHODS[2],)), found=True,
+          tooltip="Fixed T for Manual; Otsu and Iterative show the T they found here"),
+    Param("invert", "Invert (objects darker than background)", "bool", False,
+          tooltip="Objects must be white: tick this when they are dark on a bright background"))
+
+
+def _bin(p: dict) -> tuple:
+    return p["binarize"], p["T"], p["invert"]
+
+
+def bin_call(p: dict) -> str:
+    return f"binary, T = binarize(img, {p['binarize']!r}, {p['T']}, {p['invert']})\n"
+
+
+def bin_info(gray: np.ndarray, p: dict) -> dict:
+    """What the threshold step did: T (shown in the T box and on the histogram) and one line for the panel."""
+    _, t = binarize(gray, *_bin(p))
+    inverted = ", inverted" if p["invert"] else ""
+    if t is None:
+        return {"Threshold": "none (input already binary)" + inverted,
+                "_threshold": "Input already binary (0/255): no threshold" + inverted}
+    line = f"{p['binarize']}, T = {t:.0f}{inverted}"
+    return {"T": round(float(t), 1), "_input": gray, "_found_note": p["binarize"] + inverted, "Threshold": line,
+            "_threshold": "Input thresholded: " + line}
 
 
 def make_se(shape: str, size: int) -> np.ndarray:
@@ -32,13 +81,13 @@ def _se_kernel(p: dict) -> np.ndarray:
 
 
 def _register(op_id: str, name: str, formula: str, summary: str, fn, call, params, input_kind: str,
-              tooltip: str, helpers=(make_se,), kernel=_se_kernel, **extra) -> None:
+              tooltip: str, helpers=(make_se,), kernel=_se_kernel, kernel_kind: str = "se", **extra) -> None:
     register(Operation(
         id=f"escher.{op_id}", name=name, section="escher", chapter=CH4, formula=formula, summary=summary,
         params=params, fn=fn, input_kind=input_kind, tooltip=tooltip,
         code=lambda p: source(*helpers, fn, call=call(p)),
-        kernel=kernel, kernel_kind="se" if kernel is _se_kernel else "weights",
-        kernel_note="Structuring element B (black = 1)." if kernel is _se_kernel else "", **extra))
+        kernel=kernel, kernel_kind=kernel_kind,
+        kernel_note="Structuring element B (black = 1)." if kernel_kind == "se" else "", **extra))
 
 
 # ----- gradient, top-hat, black-hat -----------------------------------------------------
@@ -48,19 +97,53 @@ GRAD_FORMULAS = {"Gradient": r"$g = (A \oplus B) - (A \ominus B)$",
                  "Black-hat": r"$B_{hat}(A) = (A \bullet B) - A$"}
 
 
-def morph_transform(img: np.ndarray, kind: str, shape: str, size: int) -> np.ndarray:
+HAT_DISPLAY = ("Raw values", "Stretch min–max", "Equalize histogram")
+_HATS = ("kind", ("Top-hat", "Black-hat"))
+
+
+def morph_transform(img: np.ndarray, kind: str, shape: str, size: int, hat_size: int, display: str) -> np.ndarray:
+    """Gradient uses the small B (size), the hats the large one (hat_size); then an optional display stretch."""
     ops = {"Gradient": cv2.MORPH_GRADIENT, "Top-hat": cv2.MORPH_TOPHAT, "Black-hat": cv2.MORPH_BLACKHAT}
-    return cv2.morphologyEx(img, ops[kind], make_se(shape, size))
+    b = size if kind == "Gradient" else hat_size
+    out = cv2.morphologyEx(img, ops[kind], make_se(shape, b))
+    if display == "Stretch min–max":
+        out = cv2.normalize(out, None, 0, 255, cv2.NORM_MINMAX)   # top-hat values are small: spread them
+    elif display == "Equalize histogram":
+        out = cv2.equalizeHist(out)                                # what the slide does after a top-hat
+    return out
 
 
-_register("gradient", "Gradient / Top-hat / Black-hat", GRAD_FORMULAS["Gradient"],
-          "Gradient = dilation − erosion: a thick outline of every edge. Top-hat = image − opening: the small bright "
-          "details the opening removed (e.g. text on a bright, uneven page). Black-hat = closing − image: the small "
-          "dark details.",
-          morph_transform, lambda p: f"result = morph_transform(img, {p['kind']!r}, {p['shape']!r}, {p['size']})",
-          (Param("kind", "Transform", "choice", "Gradient", choices=GRAD_KINDS, tooltip="Which transform"),)
-          + _se_params(default_size=15), "gray", "Morphological gradient, top-hat and black-hat",
-          formula_for=lambda p: GRAD_FORMULAS[p["kind"]])
+def _transform_info(img: np.ndarray, p: dict) -> dict:
+    raw = morph_transform(img, p["kind"], p["shape"], p["size"], p["hat_size"], HAT_DISPLAY[0])
+    lo, hi = int(raw.min()), int(raw.max())
+    if p["display"] == HAT_DISPLAY[1]:
+        note = f"values {lo}–{hi} stretched to 0–255 for display"
+    elif p["display"] == HAT_DISPLAY[2]:
+        note = f"values {lo}–{hi}, histogram equalized for display"
+    else:
+        note = f"values {lo}–{hi}" + (" — try 'Stretch min–max' to see them" if hi < 64 else "")
+    return {"Raw values": f"{lo}–{hi}", "_note": note}
+
+
+_register("gradient", "Gradient / Top-hat / Black-hat", GRAD_FORMULAS["Top-hat"],
+          "Gradient = dilation − erosion: an outline of every edge (small B). Top-hat = image − opening: the bright "
+          "details smaller than B that the opening removed, e.g. rice grains on an uneven background (the slide "
+          "uses a 40×40 rectangle). Black-hat = closing − image: the small dark details. Hat values are small, so "
+          "the result is stretched for display by default; the slide equalizes it and then thresholds with Otsu.",
+          morph_transform, lambda p: (f"result = morph_transform(img, {p['kind']!r}, {p['shape']!r}, {p['size']}, "
+                                      f"{p['hat_size']}, {p['display']!r})"),
+          (Param("kind", "Transform", "choice", "Top-hat", choices=GRAD_KINDS, tooltip="Which transform"),
+           Param("shape", "Structuring element B", "choice", "Rect", choices=SHAPES,
+                 tooltip="Shape of the structuring element"),
+           Param("size", "B size", "odd_int", 3, 3, 51, 2, widget="slider", active_when=("kind", ("Gradient",)),
+                 tooltip="B is size×size pixels; small for a thin outline"),
+           Param("hat_size", "B size (larger than the details)", "odd_int", 41, 3, 151, 2, widget="slider",
+                 active_when=_HATS, tooltip="Details smaller than B are kept; larger shapes count as background"),
+           Param("display", "Show the result", "choice", HAT_DISPLAY[1], choices=HAT_DISPLAY,
+                 tooltip="Raw values, or spread them over 0–255 so they can be seen")),
+          "gray", "Morphological gradient, top-hat and black-hat",
+          kernel=lambda p: make_se(p["shape"], p["size"] if p["kind"] == "Gradient" else p["hat_size"]),
+          formula_for=lambda p: GRAD_FORMULAS[p["kind"]], info=_transform_info)
 
 
 # ----- illumination correction ----------------------------------------------------------------
@@ -109,8 +192,9 @@ register(Operation(
     summary="Flood-fills the background from outside the image: everything the flood cannot reach is a hole. "
             "Holes = NOT(flood); result = A OR holes. A 1-pixel border is added first, so it works even when an "
             "object touches the image corner.",
-    params=(), fn=fill_holes, input_kind="binary", instant=True,
-    code=lambda p: source(fill_holes, call="result = fill_holes(img)"),
+    params=BIN_PARAMS, fn=lambda img, **p: fill_holes(binarize(img, *_bin(p))[0]), input_kind="gray",
+    info=bin_info,
+    code=lambda p: source(iterative_global_threshold, binarize, fill_holes, call=bin_call(p) + "result = fill_holes(binary)"),
     tooltip="Fill holes inside objects",
 ))
 
@@ -139,15 +223,16 @@ def count_objects(binary: np.ndarray, connectivity: int, min_area: int) -> tuple
     return out, count
 
 
-def _components(img: np.ndarray, connectivity: str = "8", min_area: int = 50) -> np.ndarray:
-    return count_objects(img, int(connectivity), min_area)[0]
+def _components(img: np.ndarray, connectivity: str = "8", min_area: int = 50, **p) -> np.ndarray:
+    return count_objects(binarize(img, *_bin(p))[0], int(connectivity), min_area)[0]
 
 
 def _components_info(img: np.ndarray, p: dict) -> dict:
-    n, _, stats, _ = cv2.connectedComponentsWithStats(img, connectivity=int(p["connectivity"]))
+    binary = binarize(img, *_bin(p))[0]
+    n, _, stats, _ = cv2.connectedComponentsWithStats(binary, connectivity=int(p["connectivity"]))
     count = int((stats[1:, cv2.CC_STAT_AREA] >= p["min_area"]).sum())
     return {"Objects": count, "Too small (not counted)": n - 1 - count,
-            "_note": f"{count} objects (area ≥ {p['min_area']} px)"}
+            "_note": f"{count} objects (area ≥ {p['min_area']} px)", **bin_info(img, p)}
 
 
 register(Operation(
@@ -159,9 +244,10 @@ register(Operation(
     params=(Param("connectivity", "Connectivity", "choice", "8", choices=("4", "8"),
                   tooltip="4: only edge neighbours connect; 8: diagonal neighbours connect too (Ch.2)"),
             Param("min_area", "Minimum area (pixels)", "int", 50, 0, 5000, 1, widget="slider",
-                  tooltip="Smaller components are ignored: they are usually noise")),
-    fn=_components, input_kind="binary", info=_components_info,
-    code=lambda p: source(count_objects, call=f"result, count = count_objects(img, {p['connectivity']}, {p['min_area']})"),
+                  tooltip="Smaller components are ignored: they are usually noise")) + BIN_PARAMS,
+    fn=_components, input_kind="gray", info=_components_info,
+    code=lambda p: source(iterative_global_threshold, binarize, count_objects, call=bin_call(p) + (
+        f"result, count = count_objects(binary, {p['connectivity']}, {p['min_area']})")),
     tooltip="Label, number and count objects (with a minimum area)",
 ))
 
@@ -182,9 +268,11 @@ register(Operation(
     summary="The smallest convex shape that contains each object, drawn over the image. The area between an "
             "object and its hull shows its concavities.",
     params=(Param("min_area", "Minimum area (pixels)", "int", 50, 0, 5000, 1, widget="slider",
-                  tooltip="Skip tiny specks"),),
-    fn=lambda img, min_area=50: convex_hulls(img, min_area), input_kind="binary",
-    code=lambda p: source(convex_hulls, call=f"result = convex_hulls(img, {p['min_area']})"),
+                  tooltip="Skip tiny specks"),) + BIN_PARAMS,
+    fn=lambda img, min_area=50, **p: convex_hulls(binarize(img, *_bin(p))[0], min_area), input_kind="gray",
+    info=bin_info,
+    code=lambda p: source(iterative_global_threshold, binarize, convex_hulls,
+                          call=bin_call(p) + f"result = convex_hulls(binary, {p['min_area']})"),
     tooltip="Draw the convex hull of each object",
 ))
 
@@ -201,19 +289,24 @@ def hit_or_miss(binary: np.ndarray, kernel: tuple) -> np.ndarray:
     return out
 
 
+def _matches(img: np.ndarray, p: dict) -> int:
+    binary = binarize(img, *_bin(p))[0]
+    return int(np.count_nonzero(cv2.morphologyEx(binary, cv2.MORPH_HITMISS, np.array(p["kernel"], dtype=np.int32))))
+
+
 register(Operation(
     id="escher.hitmiss", name="Hit-or-Miss", section="escher", chapter=CH4,
     formula=r"$A \circledast B = (A \ominus B_1) \cap (A^c \ominus B_2)$",
     summary="Finds an exact pattern: cells with 1 must be foreground, −1 must be background, · (0) don't matter. "
             "The default finds top-left corners. Click the cells to edit the pattern; matches are marked in gold.",
     params=(Param("kernel", "Pattern (click: 1 → · → −1)", "matrix", CORNER, levels=(1, 0, -1),
-                  tooltip="1 = foreground, −1 = background, · = don't care"),),
-    fn=lambda img, kernel=CORNER: hit_or_miss(img, kernel), input_kind="binary",
+                  tooltip="1 = foreground, −1 = background, · = don't care"),) + BIN_PARAMS,
+    fn=lambda img, kernel=CORNER, **p: hit_or_miss(binarize(img, *_bin(p))[0], kernel), input_kind="gray",
     kernel=lambda p: np.array(p["kernel"], dtype=float), kernel_kind="pattern",
     kernel_note="1 = must be foreground (red), −1 = must be background (blue), 0 = don't care.",
-    info=lambda img, p: {"Matches": int(np.count_nonzero(
-        cv2.morphologyEx(img, cv2.MORPH_HITMISS, np.array(p["kernel"], dtype=np.int32))))},
-    code=lambda p: source(hit_or_miss, call=f"result = hit_or_miss(img, {p['kernel']})"),
+    info=lambda img, p: {**bin_info(img, p), "_note": f"{_matches(img, p)} matches"},
+    code=lambda p: source(iterative_global_threshold, binarize, hit_or_miss,
+                          call=bin_call(p) + f"result = hit_or_miss(binary, {p['kernel']})"),
     tooltip="Find a 3×3 pattern of foreground and background",
 ))
 
@@ -232,9 +325,12 @@ register(Operation(
     formula=r"$A \otimes B = A - (A \circledast B)$",
     summary="Repeatedly peels boundary pixels that are not needed to keep the shape connected, until each object "
             "is a one-pixel-wide line. Uses OpenCV contrib (cv2.ximgproc).",
-    params=(Param("method", "Algorithm", "choice", THINNING[0], choices=THINNING, tooltip="Thinning algorithm"),),
-    fn=lambda img, method=THINNING[0]: thinning(img, method), input_kind="binary",
-    code=lambda p: source(thinning, call=f"result = thinning(img, {p['method']!r})"),
+    params=(Param("method", "Algorithm", "choice", THINNING[0], choices=THINNING, tooltip="Thinning algorithm"),)
+    + BIN_PARAMS,
+    fn=lambda img, method=THINNING[0], **p: thinning(binarize(img, *_bin(p))[0], method), input_kind="gray",
+    info=bin_info,
+    code=lambda p: source(iterative_global_threshold, binarize, thinning,
+                          call=bin_call(p) + f"result = thinning(binary, {p['method']!r})"),
     tooltip="Thin objects to 1-pixel lines",
 ))
 
@@ -259,10 +355,11 @@ register(Operation(
     formula=r"$S(A) = \bigcup_{k=0}^{K} \left[ (A \ominus kB) - (A \ominus kB) \circ B \right]$",
     summary="Lantuéjoul's skeleton: erode again and again; at each step keep what an opening would remove. "
             "Unlike thinning, it may be disconnected, but the shape can be rebuilt from it.",
-    params=_se_params(default_shape="Cross", default_size=3, max_size=9),
-    fn=lambda img, shape="Cross", size=3: morph_skeleton(img, make_se(shape, size)), input_kind="binary",
-    code=lambda p: source(make_se, morph_skeleton,
-                          call=f"result = morph_skeleton(img, make_se({p['shape']!r}, {p['size']}))"),
+    params=_se_params(default_shape="Cross", default_size=3, max_size=9) + BIN_PARAMS,
+    fn=lambda img, shape="Cross", size=3, **p: morph_skeleton(binarize(img, *_bin(p))[0], make_se(shape, size)),
+    input_kind="gray", info=bin_info,
+    code=lambda p: source(iterative_global_threshold, binarize, make_se, morph_skeleton, call=bin_call(p) + (
+        f"result = morph_skeleton(binary, make_se({p['shape']!r}, {p['size']}))")),
     kernel=_se_kernel, kernel_kind="se", kernel_note="Structuring element B (black = 1).",
     tooltip="Skeleton by repeated erosion and opening",
 ))

@@ -108,6 +108,19 @@ Girdi görüntüsü **asla değiştirilmez**.
 - **Samples ▾ düğmesi:** araç çubuğunda Open'ın yanında; 7 örneği listeler, seçileni yükler (File → Open Sample ile aynı menü, aynı `load_sample`). Mac'te menü çubuğu ekranın en üstünde olduğu için örnek değiştirmek gözden kaçıyordu. Yeni örnek yüklemek dosya açmak gibidir: Original değişir, History baştan başlar.
 - **Saturation & Brightness** float HSV'de hesaplanıyor. OpenCV'nin 8-bit HSV'si renk tonunu 0–179'a yuvarladığı için a = b = 1 bile renkleri 2–3 seviye kaydırıyordu; artık birebir aynı kalıyor.
 
+### Mac testi 2 (25 Kasım) — neler değişti, neden
+- **Durum satırı artık kesilmiyor:** sol taraf tek bir satır (`app/status_bar.py`). Uzun metin "…" ile kısalıyor, tam metin ipucunda (tooltip). Sağdaki alanlar (Result boyutu, imleç, zoom, PSNR) onu ezemiyor. Önceden mesaj bu alanların altında kalıp yarım görünüyordu.
+- **Panel notu:** Apply'ın üstündeki kutu son çalıştırmanın bulduklarını (T, nesne sayısı, aralıktaki piksel yüzdesi) ve ipuçlarını ("Tip: threshold first …") gösterir. Başka işlem seçilince ya da Cancel'da kaybolur (`run_note` in `app/op_flow.py`).
+- **Cancel:** önizlemeyi atar ve kontrolleri son Apply'daki (ya da varsayılan) değerlere döndürür; History'ye hiçbir şey eklenmez. Ayrıca Result'ı hiç değiştirmeyen bir Apply (ör. γ = 1) History'ye adım eklemez, durum satırı "the Result did not change" der. Senin gördüğün "gamma=1" adımı büyük olasılıkla böyle bir Apply'dı.
+- **İkili görüntü isteyen şekil algoritmaları** (Hole Filling, Connected Components, Convex Hull, Hit-or-Miss, Thinning, Skeleton): girdi 0/255 değilse önce eşiklenir (`binarize` in `ops/escher.py`). Yöntem (Otsu / Iterative / Manual T) ve Invert seçilebilir; kullanılan T, T kutusunda, panel notunda ("Input thresholded: Otsu, T = 121") ve histogramda çizgi olarak görünür. Önceden gri görüntüde sıfır olmayan her piksel "nesne" sayıldığı için her şey tek nesne oluyordu. Erode/Dilate/Open/Close ise gri görüntüde de anlamlı (yerel min/maks) olduğu için eşiklemez, ipucunu gösterir.
+- **Intensity-Level Slicing:** siyah ekran bir hata değildi. Low-contrast still life'ın seviyeleri ~89–154 aralığında. A'yı 140'a çekince [140, 180] aralığında pikselin %2.6'sı kalıyor, gerisi siyah oluyordu. Artık aralık histogramda gölgeli, yüzdesi panelde yazıyor. Binary modda arka plan slayttaki gibi **50** (`intensity_slice_binary(..., background=50)`).
+- **Hough Lines gerçek bir hataydı:** OpenCV 5'te `HoughLinesP` çıktısı (N, 1, 4) yerine (N, 4). Çizgi bulununca kod çöküyor, hata da kesik durum satırında görünmüyordu. `lines.reshape(-1, 4)` iki sürümde de çalışır. Tiling örneğinde varsayılanlarla 30 çizgi; 0 bulunursa "try lower line votes" ipucu çıkar.
+- **Region Growing renkte Lab ΔE kullanır:** renkli görüntüde benzerlik, Lab uzayındaki Öklid uzaklığı ΔE = √(ΔL² + Δa² + Δb²). Low-contrast still life'ta kırmızı üçgen ile kahverengi arka planın gri seviyeleri çok yakın (gri ile τ = 20'de görüntünün %90'ı), ama renkleri farklı: ΔE ile τ = 12'de yalnızca üçgen (%7.6). Gri görüntüde kural aynı: |f − f(seed)| ≤ τ. Bölge = benzer piksellerin seed'e bağlı olan bileşeni (`connectedComponents`).
+- **Top-hat / Black-hat:** top-hat B'den **küçük** parlak ayrıntıları bırakır; büyük şekiller arka plan sayılır, bu yüzden "Shapes with holes"ta büyük şekiller kaybolur (doğru davranış). Değerler küçük (0–58 gibi) olduğu için sonuç simsiyah görünüyordu. Varsayılan B artık slayttaki pirinç örneğindeki gibi 41×41 dikdörtgen; sonuç gösterim için 0–255'e geriliyor (Raw ve Equalize seçenekleri de var). Gradient küçük B (3) kullanır.
+- **Hue şeridi:** Hue Segmentation'ın kaydırıcılarının altında OpenCV'nin 0–179 ton ölçeği; seçili aralık parlak, gerisi soluk. Sarı ~30'da olduğu için 35–85 aralığı yeşilleri alır, sarıları dışarıda bırakır.
+- **Color Slicing'de renk seçme:** görüntüye tıklayınca o pikselin rengi prototip olur (`Operation.pick`), küçük kutuda RGB değeriyle görünür. Renk, işlemin girdisi olan Result'tan okunur.
+- **Kamera mesajı platforma göre:** Windows'ta Settings → Privacy & security → Camera; macOS'ta System Settings → Privacy & Security → Camera. Mac'te izin, uygulamayı başlatan programa verilir (Terminal'den çalıştırırsan Terminal'e).
+
 ### Phase 4 notları
 - **Durum satırı önce sonucu söyler:** "Hough Lines & Circles: 15 circles · 3.1 ms · mode=Circles, …". Bulunan T ya da sayı en başta, sonra süre, en son parametreler; satır kesilse bile sonuç görünür. Tam metin ipucunda (tooltip).
 - **Parametre formu yalnızca seçili modun kontrollerini gösterir** (Hough'ta Circles iken çizgi ayarları gizli). Bulunan değerler (Otsu T) gizlenmez, devre dışı görünür.
@@ -301,7 +314,7 @@ Doğrusal filtreler bir çekirdeği (kernel) görüntü üzerinde kaydırır ve 
 | İşlem | Formül | Parametreler | Etki |
 |---|---|---|---|
 | Log Transform | $s = c\log(1+r)$, $c = 255/\log(1 + r_{max})$ | — | Koyu değerleri açar, parlakları sıkıştırır: gölgedeki ayrıntı görünür. En parlak piksel 255'te kalır. |
-| Intensity-Level Slicing | [A, B] içinde $s = L_h$; dışında 0 ya da r | A, B, mod, seviye | Bir yoğunluk aralığını öne çıkarır. Binary modu slayttaki ilk fonksiyon, Retain background ikincisi. |
+| Intensity-Level Slicing | [A, B] içinde $s = L_h$; dışında $L_b$ (50) ya da r | A, B, mod, $L_h$, $L_b$ | Bir yoğunluk aralığını öne çıkarır. Binary modu slayttaki `intensity_slice_binary` (arka plan 50), Retain background `intensity_slice_retain`. Aralık histogramda gölgeli. |
 | Bit-Plane Slicing | $r = \sum_{k=0}^{7} b_k 2^k$ | Single plane (k), All 8 planes (ızgara), Reconstruct (ilk n düzlem) | Üst düzlemler şekli taşır, alt düzlemler gürültü gibidir. |
 | Quantization (Ch.2) | $s = \lfloor r/\Delta \rfloor \cdot \Delta$, $\Delta = 2^{8-b}$ | b = 1–8 bit | 2^b seviye kalır. Az seviyede yumuşak geçişler bantlara bölünür (false contouring). Eğri bir merdiven. |
 | Unsharp / High-Boost | $g = f + k(f - \bar f)$ | k (miktar), bulanıklık k×k, σ | Bulanık kopyayı çıkarınca kenarlar kalır (maske); geri eklemek kenarları vurgular. k = 1 unsharp masking, k > 1 high-boost. |
@@ -320,7 +333,7 @@ Doğrusal filtreler bir çekirdeği (kernel) görüntü üzerinde kaydırır ve 
 
 | İşlem | Formül | Etki |
 |---|---|---|
-| Gradient / Top-hat / Black-hat | $(A\oplus B)-(A\ominus B)$, $A-(A\circ B)$, $(A\bullet B)-A$ | Kalın kenar çizgisi; opening'in sildiği küçük parlak ayrıntılar; closing'in doldurduğu küçük koyu ayrıntılar. Formül seçime göre değişir. |
+| Gradient / Top-hat / Black-hat | $(A\oplus B)-(A\ominus B)$, $A-(A\circ B)$, $(A\bullet B)-A$ | Kenar çizgisi (küçük B); opening'in sildiği, B'den küçük parlak ayrıntılar; closing'in doldurduğu küçük koyu ayrıntılar. Hat'lerde B varsayılanı 41×41 dikdörtgen, sonuç gösterim için gerilir. Formül seçime göre değişir. |
 | Illumination Correction | $A + T_{hat} - B_{hat}$ | Küçük ayrıntıların kontrastı artar, yavaş değişen arka plan azalır. B ayrıntılardan büyük olmalı (31). |
 | Boundary Extraction | $A - (A\ominus B)$ | Erozyonun sildiği pikseller = sınır. |
 | Hole Filling | §3.4 | Dışarıdan ulaşılamayan arka plan = delik; doldurulur. |
@@ -344,7 +357,7 @@ Doğrusal filtreler bir çekirdeği (kernel) görüntü üzerinde kaydırır ve 
   - LoG: önce Gaussian, sonra Laplacian.
   - Canny: kenar inceltme (non-maximum suppression) ve iki eşikli histerezis (T1 < T2).
 - **Hough:** her kenar pikseli, kendinden geçen bütün doğrulara (ρ, θ) ya da çemberlere (a, b, r) oy verir; çok oy alanlar çizilir. Diskler örneğinde **15 çember**.
-- **Region Growing:** görüntüye tıklanan seed'den başlar; değeri seed'in değerine τ'dan yakın olan **4- ya da 8-komşulara** yayılır (Ch.2 komşuluk). 8-komşulukta köşeden değen bölgeler de birleşir.
+- **Region Growing:** görüntüye tıklanan seed'den başlar; seed'e τ'dan yakın olan **4- ya da 8-komşulara** yayılır (Ch.2 komşuluk). Gri görüntüde yakınlık |f − f(seed)|, renkli görüntüde Lab renk farkı ΔE. 8-komşulukta köşeden değen bölgeler de birleşir.
 - **Watershed:**
   1. Eşiklemeden sonra birbirine değen diskler tek bir leke olur.
   2. Mesafe dönüşümü (distance transform) her diskin merkezinde tepe yapar.
@@ -362,7 +375,7 @@ Doğrusal filtreler bir çekirdeği (kernel) görüntü üzerinde kaydırır ve 
 - **Channel Viewer:** RGB, HSV, HSI, Lab, YCrCb kanallarını 2×2 ızgarada gösterir. V, I, L, Y gri bir fotoğraf gibidir; H, a/b, Cr/Cb rengi taşır.
 - **Pseudo-Color:** gri seviyeleri renge çevirir. Colormap üç pürüzsüz transfer fonksiyonudur (eğride R, G, B çizgileri); intensity slicing aralığı eşit bantlara böler.
 - **Hue Segmentation:** renk tonuna göre seçim; ışık değişse de H pek değişmez. OpenCV'de H 0–179 aralığındadır (derece ÷ 2). "From" değeri "to"dan büyükse seçim kırmızının etrafından dolanır (wrap-around).
-- **Color Slicing:** bir prototip renge (R, G, B) küp ya da küre mesafesinde olan renkler kalır, diğerleri nötr gri olur.
+- **Color Slicing:** bir prototip renge (R, G, B) küp ya da küre mesafesinde olan renkler kalır, diğerleri nötr gri olur. Prototip, görüntüye tıklanarak seçilir.
 - **k-Means:** pikselleri Lab uzayında K kümeye ayırır; her pikseli kümesinin ortalama rengine boyar. Lab'da mesafe, gözün algısına RGB'den daha yakındır. Seed sabit, sonuç tekrarlanabilir.
 - **Gray-World:** sahnenin ortalamasının gri olduğunu varsayar; her kanalı, ortalaması genel ortalamaya eşit olacak şekilde ölçekler. Renk kaymasını (cast) giderir.
 - **Saturation & Brightness:** HSV'de S ve V çarpılır, H korunur.
@@ -657,3 +670,9 @@ Sonuç, köşegenlerle orta çizgiden oluşan klasik "X" şekli. Dikdörtgenin o
 38. **"Watershed'i neden bulanık bir kopya üzerinde çalıştırdın?"** — OpenCV'nin watershed'i komşu pikseller arasındaki farkla ilerliyor. Gürültü bu farkları rastgele büyütüp sınırları çentikli yapıyordu. Bulanıklık gürültüyü bastırıyor, gerçek kenarlar ise kalıyor; sayı yine 15.
 39. **"Histogramda 0 ve 255 neden çubuk olarak çiziliyor?"** — İkili bir görüntüde sadece iki seviye var. İnce bir çizgi eksen kenarıyla üst üste biniyordu; eksene pay verip az seviyeli histogramları çubuk olarak çiziyorum.
 40. **"Bir işlemi uyguladım, sonraki işlemler neden hep o sonucun üstünde çalışıyor?"** — Bilerek: zincirleme, threshold → opening gibi akışlar için gerekli. Result başlığı hangi adımların uygulandığını gösteriyor; "Start from Original" tek tıkla baştan başlatıyor (Ctrl+Z ile geri alınabilir).
+
+**Mac testi 2**
+
+41. **"Renkli görüntüde region growing neden Lab'da?"** — Gri seviyeler aynı olan iki farklı renk (kırmızı üçgen, kahverengi arka plan) gride tek bölge olur. Lab'da ΔE, gözün gördüğü renk farkına yakın; slayt da renk benzerliğini bölge büyütme kriterleri arasında sayıyor.
+42. **"Top-hat sonucu neden önce simsiyahtı?"** — Top-hat = A − (A ∘ B) küçük değerler verir (burada 0–58). Görmek için gerdim (min–maks → 0–255) ya da slayttaki gibi eşitledim; sonra Otsu ile eşiklenebilir. B, ayrıntılardan büyük olmalı (pirinçte 40×40).
+43. **"Connected Components gri görüntüde ne yapıyor?"** — Bağlı bileşen ikili görüntü ister. Girdi 0/255 değilse önce Otsu (ya da seçilen yöntem) ile eşikliyorum; kullanılan T panelde ve histogramda görünüyor.

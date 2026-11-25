@@ -7,6 +7,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 from PySide6.QtCore import QSettings
+from PySide6.QtWidgets import QLabel
 
 from core import registry as R
 
@@ -35,6 +36,7 @@ def test_every_operation_runs_through_the_window(window, qapp):
     window.load_sample("wheel")
     for op in R.all_ops():
         window.op_panel.select_op(op)
+        before = window.state.current.copy()
         if op.instant:
             window.apply_instant(op)
         else:
@@ -43,7 +45,10 @@ def test_every_operation_runs_through_the_window(window, qapp):
         window.runner.wait()                      # heavy ops (k-means, cartoon) finish in the worker
         for _ in range(3):
             qapp.processEvents()
-        assert window.state.entries()[-1].op_id == op.id, op.id      # really committed to History
+        if window.state.entries()[-1].op_id != op.id:                 # e.g. γ = 1: nothing changed, no step
+            assert np.array_equal(window.state.current, before), op.id
+            assert "did not change" in window.sb_last.text(), op.id
+            continue
         assert window.state.current.dtype == np.uint8
         if window.state.current.size > 4 * 640 * 480:                # keep chained results small
             window.reset()
@@ -166,7 +171,7 @@ def test_histogram_follows_the_active_panel_and_threshold(window, qapp):
     th = R.get("morph.threshold")
     window.op_panel.select_op(th)
     window.preview(th, th.defaults())
-    assert window.histogram._marker is not None and window.histogram._series()[0][0] == "Threshold input"
+    assert window.histogram._marker is not None and window.histogram._series()[0][0] == "Input"
     window.op_panel.select_op(R.get("histogram.equalize"))                 # compare view with CDF
     assert window.histogram._overlay is None and window.histogram.cdf.isChecked()
     assert [s[0] for s in window.histogram._series()] == ["Original", "Result"]
@@ -413,7 +418,11 @@ def test_webcam_is_disabled_without_a_camera(window, monkeypatch):
     shown = []
     monkeypatch.setattr(QMessageBox, "warning", lambda *a, **k: shown.append(a[2]))
     assert window.open_webcam() is None and not window.act_webcam.isEnabled()
-    assert "Privacy & security" in shown[0]                       # tells the user where to look
+    from app.dialogs.webcam import camera_help
+    assert camera_help() in shown[0]                                 # tells the user where to look
+    assert "Settings → Privacy & security → Camera" in camera_help("win32")
+    assert "System Settings → Privacy & Security → Camera" in camera_help("darwin")
+    assert "Windows" not in camera_help("darwin") and "macOS" not in camera_help("win32")
 
 
 LONG_FORMULA_OPS = ["escher.components", "mondrian.watershed", "mondrian.region", "matisse.hue", "matisse.channels",
@@ -492,7 +501,8 @@ def test_webcam_that_sends_no_frames_stops_with_a_clear_message(window, monkeypa
     dialog = window.open_webcam(BlockedCamera())
     for _ in range(MAX_FAILED_READS):
         dialog.tick()
-    assert not dialog.timer.isActive() and "no pictures" in shown[0] and "Camera access" in shown[0]
+    from app.dialogs.webcam import camera_help
+    assert not dialog.timer.isActive() and "no pictures" in shown[0] and camera_help() in shown[0]
     dialog.close()
 
 
@@ -626,3 +636,97 @@ def test_samples_button_in_the_toolbar_loads_every_sample(window):
         assert window.state.name == f"{sample.title} (sample)"
         assert len(window.state.entries()) == 1 and np.array_equal(window.state.current, window.state.original)
         window.apply_instant(R.get("basics.grayscale"))                       # the next sample starts fresh
+
+
+
+# ----- Mac test (Miray, 25 Nov) ------------------------------------------------------------------
+def test_status_line_is_shortened_not_cut_and_notes_stay_in_the_panel(window, qapp):
+    window.load_sample("low_contrast")
+    erode = R.get("morph.erode")
+    window.op_panel.select_op(erode)
+    window.apply(erode, erode.defaults())
+    qapp.processEvents()
+    line, size = window.sb_last, window.sb_size
+    assert "threshold first" in line.text() and line.toolTip() == line.text()   # full text, in the tooltip too
+    assert line.geometry().right() < size.geometry().left()                       # never under "Result 640×480"
+    shown = QLabel.text(line)                                                     # what is painted
+    assert len(shown) <= len(line.text()) and (shown == line.text() or shown.endswith("…"))
+    note = window.op_panel.note
+    assert note.isVisibleTo(window) and "Tip: threshold first" in note.text()
+    assert "Input converted to grayscale" not in note.text() or "grayscale" in note.text()
+    window.op_panel.select_op(R.get("intensity.gamma"))                           # another op: the note goes
+    assert not note.isVisibleTo(window)
+
+
+def test_cancel_adds_nothing_and_restores_the_controls(window, qapp):
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+    window.load_sample("low_contrast")
+    gamma = R.get("intensity.gamma")
+    window.op_panel.select_op(gamma)
+    window.op_panel.set_params({"gamma": 2.5})
+    QTest.qWait(250)                                                              # live preview (debounced)
+    assert window._preview is not None
+    QTest.mouseClick(window.op_panel.cancel_btn, Qt.MouseButton.LeftButton)
+    QTest.qWait(250)
+    assert len(window.state.entries()) == 1 and window._preview is None
+    assert window.op_panel.params()["gamma"] == pytest.approx(1.0)               # controls back too
+    window.op_panel.apply_btn.click()                                             # γ = 1 changes nothing
+    QTest.qWait(50)
+    assert len(window.state.entries()) == 1 and "did not change" in window.sb_last.text()
+    window.op_panel.set_params({"gamma": 0.5})
+    window.op_panel.apply_btn.click()
+    QTest.qWait(50)
+    assert window.state.entries()[-1].op_id == "intensity.gamma"
+    window.op_panel.set_params({"gamma": 3.0})
+    QTest.qWait(250)
+    window.op_panel.cancel_btn.click()                                            # back to the applied 0.5
+    assert window.op_panel.params()["gamma"] == pytest.approx(0.5) and len(window.state.entries()) == 2
+
+
+def test_slicing_shows_its_range_on_the_histogram_and_the_share_in_the_panel(window):
+    window.load_sample("low_contrast")
+    op = R.get("lab.slicing")
+    window.op_panel.select_op(op)
+    params = {**op.defaults(), "lo": 150, "hi": 180}
+    window.preview(op, params)
+    assert window.histogram._span == (150, 180) and window.histogram._overlay is not None
+    assert "% of the pixels are in [150, 180]" in window.op_panel.note.text()
+    window.preview(op, {**params, "lo": 230, "hi": 250})                         # nothing there
+    assert "0.0 %" in window.op_panel.note.text() and "the input only has levels" in window.op_panel.note.text()
+
+
+def test_color_slicing_picks_the_prototype_from_a_click(window):
+    window.load_sample("wheel")
+    op = R.get("matisse.color_slice")
+    window.op_panel.select_op(op)
+    form = window.op_panel._form
+    assert form.swatch is not None
+    img = window.state.current
+    y, x = np.argwhere((img[..., 2] > 200) & (img[..., 1] < 60) & (img[..., 0] < 60))[0]   # a red pixel
+    window._image_clicked(int(x), int(y))
+    b, g, r = (int(v) for v in img[y, x])
+    assert (form.values()["r"], form.values()["g"], form.values()["b"]) == (r, g, b)
+    assert form.swatch.rgb == (r, g, b) and f"RGB ({r}, {g}, {b})" in form.swatch.text.text()
+
+
+def test_hue_segmentation_draws_the_selected_hue_range(window, qapp):
+    window.load_sample("wheel")
+    window.op_panel.select_op(R.get("matisse.hue"))
+    strip = window.op_panel._form.hue_strip
+    assert strip is not None and (strip.lo, strip.hi) == (35, 85)
+    window.op_panel.set_params({"h_lo": 20, "h_hi": 40})
+    assert (strip.lo, strip.hi) == (20, 40)
+    qapp.processEvents()
+    strip.grab()                                                                  # paints without errors
+
+
+def test_binary_shape_ops_threshold_a_gray_input_and_say_how(window):
+    window.load_sample("discs")                                                   # gray, not 0/255
+    op = R.get("escher.components")
+    window.op_panel.select_op(op)
+    window.apply(op, op.defaults())
+    info_note = window.op_panel.note.text()
+    assert "Input thresholded: Otsu, T = " in info_note and "objects" in info_note
+    assert "T" in window.op_panel._form._labels["T"].text() and "found" in window.op_panel._form._labels["T"].text()
+    assert window.histogram._marker is not None                                    # T on the histogram

@@ -352,8 +352,10 @@ def test_component_count_ignores_specks_below_the_minimum_area():
     img = load_sample("holes")                               # 6 shapes, one split by a thin line, + specks
     assert escher.count_objects(img, 8, 50)[1] == 7
     assert escher.count_objects(img, 8, 0)[1] > 7            # without the filter the specks count too
-    info = R.get("escher.components").info(img, {"connectivity": "8", "min_area": 50})
+    op = R.get("escher.components")
+    info = op.info(img, op.coerce({"connectivity": "8", "min_area": 50}))
     assert info["Objects"] == 7 and "7 objects" in info["_note"]
+    assert "already binary" in info["_threshold"] and "T" not in info        # 0/255 input: no threshold
 
 
 def test_hit_or_miss_finds_the_top_left_corner():
@@ -521,3 +523,75 @@ def test_saturation_brightness_known_values():
     colorful = hsv0[..., 1] > 0.15
     dh = np.abs(hsv1[..., 0] - hsv0[..., 0])[colorful]
     assert np.minimum(dh, 360 - dh).mean() < 2                                 # hue (degrees) unchanged
+
+
+
+# ----- Mac test (Miray, 25 Nov) ------------------------------------------------------------------
+def test_hough_finds_the_tiling_lines_with_the_defaults():
+    from core.samples import load_sample
+    import cv2
+    op = R.get("mondrian.hough")
+    gray = cv2.cvtColor(load_sample("tiling"), cv2.COLOR_BGR2GRAY)
+    res = R.run(op, gray, op.defaults())
+    n = res.info["Lines found"]
+    assert n >= 10 and res.info["_note"] == f"{n} lines"
+    assert not np.array_equal(res.image, cv2.cvtColor(gray // 2, cv2.COLOR_GRAY2BGR))   # lines were drawn
+    none = R.run(op, np.full((60, 60), 128, np.uint8), op.defaults())
+    assert "0 lines — try lower line votes" in none.info["_note"]
+
+
+def test_slicing_binary_mode_uses_the_slide_background_of_50():
+    op = R.get("lab.slicing")
+    ramp = np.tile(np.arange(256, dtype=np.uint8), (4, 1))
+    out = R.run(op, ramp, op.defaults()).image                     # A = 100, B = 180
+    assert out[0, 99] == 50 and out[0, 100] == 255 and out[0, 180] == 255 and out[0, 181] == 50
+    kept = R.run(op, ramp, {**op.defaults(), "mode": "Retain background"}).image
+    assert kept[0, 99] == 99 and kept[0, 140] == 255
+    info = op.info(ramp, op.coerce(None))
+    assert info["_range"] == (100, 180) and info["In range"] == f"{100 * 81 / 256:.1f} %"
+
+
+def test_region_growing_uses_the_lab_color_difference_on_color_images():
+    from core.samples import load_sample
+    import cv2
+    img = load_sample("low_contrast")
+    gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+    seed = (500, 300)                                              # inside the red triangle
+    color_share = np.count_nonzero(mondrian.region_grow(img, seed, 12, 8)) / gray.size
+    gray_share = np.count_nonzero(mondrian.region_grow(gray, seed, 20, 8)) / gray.size
+    assert 0.05 < color_share < 0.10                               # the triangle only
+    assert gray_share > 0.5                                        # by gray level it leaks into the background
+    info = R.get("mondrian.region").info(img, {**R.get("mondrian.region").defaults(), "seed_x": 500, "seed_y": 300})
+    assert "ΔE" in info["Similarity"] and "(B, G, R)" in info["Seed"]
+
+
+def test_top_hat_default_is_visible_and_raw_mode_says_how_to_see_it():
+    from core.samples import load_sample
+    import cv2
+    op = R.get("escher.gradient")
+    gray = cv2.cvtColor(load_sample("low_contrast"), cv2.COLOR_BGR2GRAY)
+    params = op.defaults()
+    assert params["kind"] == "Top-hat" and params["hat_size"] == 41 and params["shape"] == "Rect"
+    out = R.run(op, gray, params).image
+    assert out.max() == 255                                        # stretched for display
+    raw = R.run(op, gray, {**params, "display": "Raw values"})
+    assert raw.image.max() < 64 and "try 'Stretch min–max'" in raw.info["_note"]
+    eq = R.run(op, gray, {**params, "display": "Equalize histogram"}).image
+    assert eq.max() > 200
+
+
+def test_binarize_thresholds_gray_input_with_the_chosen_method():
+    from core.samples import load_sample
+    import cv2
+    from core.utils import ensure_gray
+    gray = ensure_gray(load_sample("discs"))[0]
+    otsu, t = escher.binarize(gray, "Otsu", 128, False)
+    assert set(np.unique(otsu)) <= {0, 255} and t == cv2.threshold(gray, 0, 255, cv2.THRESH_OTSU)[0]
+    manual, t2 = escher.binarize(gray, "Manual (fixed T)", 200, True)
+    assert t2 == 200 and np.array_equal(manual, np.where(gray > 200, 0, 255))
+    binary = np.where(gray > 100, 255, 0).astype(np.uint8)
+    passed, t3 = escher.binarize(binary, "Otsu", 128, False)
+    assert t3 is None and np.array_equal(passed, binary)                     # 0/255 input: no threshold
+    op = R.get("escher.components")
+    res = R.run(op, gray, op.defaults())
+    assert res.info["Objects"] > 1 and res.info["T"] == pytest.approx(t, abs=0.1)

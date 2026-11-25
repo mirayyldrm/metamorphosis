@@ -23,12 +23,26 @@ MAX_WIDTH = 640  # frames are scaled down so every operation keeps up with the s
 VIEW_W, VIEW_H = 480, 360
 MAX_FAILED_READS = 30  # ~1 s without a frame: the camera is blocked or busy
 
-CAMERA_HELP = (
-    "If a camera is connected, Windows may be blocking it:\n"
-    "  1. Open Settings → Privacy & security → Camera.\n"
-    "  2. Turn on \"Camera access\" and \"Let desktop apps access your camera\".\n"
-    "  3. Close other apps that use the camera (Teams, Zoom, the Camera app).\n"
-    "Then restart Metamorphosis and try again.")
+CAMERA_HELPS = {
+    "win32": ("If a camera is connected, Windows may be blocking it:\n"
+              "  1. Open Settings → Privacy & security → Camera.\n"
+              "  2. Turn on \"Camera access\" and \"Let desktop apps access your camera\".\n"
+              "  3. Close other apps that use the camera (Teams, Zoom, the Camera app).\n"
+              "Then restart Metamorphosis and try again."),
+    "darwin": ("If a camera is connected, macOS may be blocking it:\n"
+               "  1. Open System Settings → Privacy & Security → Camera.\n"
+               "  2. Turn on the app that started Metamorphosis (e.g. Terminal when you run it from source).\n"
+               "     macOS asks only once; if nothing is listed, start Metamorphosis from Terminal and allow it.\n"
+               "  3. Close other apps that use the camera (FaceTime, Zoom, Photo Booth).\n"
+               "Then restart Metamorphosis and try again."),
+}
+OTHER_HELP = ("If a camera is connected, check that your user may access it (e.g. the 'video' group) and that no "
+              "other app is using it, then restart Metamorphosis and try again.")
+
+
+def camera_help(platform: str | None = None) -> str:
+    """How to unblock the camera on this operating system."""
+    return CAMERA_HELPS.get(platform or sys.platform, OTHER_HELP)
 
 
 def open_camera(index: int = 0):
@@ -90,7 +104,7 @@ class WebcamDialog(QDialog):
                 self.timer.stop()
                 self.status.setText("The camera sends no pictures.")
                 QMessageBox.warning(self, "Camera not available",
-                                    "The camera opened but sends no pictures.\n\n" + CAMERA_HELP)
+                                    "The camera opened but sends no pictures.\n\n" + camera_help())
             return
         self._failed_reads = 0
         h, w = frame.shape[:2]

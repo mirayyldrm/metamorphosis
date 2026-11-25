@@ -39,6 +39,7 @@ class HistogramPanel(QWidget):
         self._active = "result"
         self._overlay: np.ndarray | None = None
         self._marker: float | None = None
+        self._span: tuple[int, int] | None = None
 
         self.source = QComboBox()
         self.source.addItems(SOURCES)
@@ -78,11 +79,15 @@ class HistogramPanel(QWidget):
         if self.source.currentText() == SOURCES[0]:
             self._redraw()
 
-    def set_overlay(self, img: np.ndarray | None, marker: float | None = None) -> None:
-        """Show `img` (the threshold's gray input) with T as a vertical line; None returns to normal."""
+    def set_overlay(self, img: np.ndarray | None, marker: float | None = None,
+                    span: tuple[int, int] | None = None) -> None:
+        """Show `img` (the gray input of a threshold or a slicing) with T as a line or [A, B] shaded.
+
+        None returns to the normal view.
+        """
         if img is None and self._overlay is None:
             return
-        self._overlay, self._marker = img, marker
+        self._overlay, self._marker, self._span = img, marker, span
         self.source.setEnabled(img is None)
         self._redraw()
 
@@ -99,7 +104,7 @@ class HistogramPanel(QWidget):
     def _series(self) -> list[tuple[str, np.ndarray, bool]]:
         """[(label, image, is_secondary)] to plot."""
         if self._overlay is not None:
-            return [("Threshold input", self._overlay, False)]
+            return [("Input", self._overlay, False)]  # the gray image the op thresholded or sliced
         src = self.source.currentText()
         if src == SOURCES[3]:
             out = [("Original", self._original, True), ("Result", self._result, False)]
@@ -151,6 +156,12 @@ class HistogramPanel(QWidget):
         if self._marker is not None and series:
             ax.axvline(self._marker, color=c.accent, linewidth=1.5)
             ax.text(self._marker + 3, ax.get_ylim()[1] * 0.9, f"T = {self._marker:.1f}", color=c.accent, fontsize=8)
+        if self._span is not None and series:
+            a, b = self._span
+            share = 100.0 * np.count_nonzero((series[0][1] >= a) & (series[0][1] <= b)) / series[0][1].size
+            ax.axvspan(a - 0.5, b + 0.5, color=c.accent, alpha=0.22, linewidth=0)
+            ax.text((a + b) / 2, ax.get_ylim()[1] * 0.9, f"[{a}, {b}]: {share:.1f} %", color=c.text, fontsize=8,
+                    ha="center")
         if compare or (series and series[0][1].ndim == 3) or self._overlay is not None:
             ax.legend(fontsize=7, frameon=False, labelcolor=c.muted, loc="upper left" if self.cdf.isChecked() else "upper right")
         fig.subplots_adjust(left=0.1, right=0.9 if self.cdf.isChecked() else 0.97, top=0.95, bottom=0.14)

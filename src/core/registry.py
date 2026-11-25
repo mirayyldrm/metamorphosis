@@ -162,6 +162,8 @@ class Operation:
     tooltip: str = ""
     hist_compare: bool = False  # selecting it switches the histogram to Original + Result with CDF
     click: tuple[str, str] | None = None  # (x key, y key): clicking the image sets these params (e.g. a seed)
+    pick: tuple[str, str, str] | None = None  # (R, G, B keys): clicking the image picks that pixel's color
+    hue_strip: tuple[str, str] | None = None  # (from, to) hue keys: draw the 0–179 hue scale under them
     short: Callable[[dict], str] | None = None  # compact step label, e.g. "Rotation 30°" (default: the name)
     # params -> params actually used, e.g. Scale with Uniform on: sy = sx (shown everywhere: status, History, JSON)
     effective: Callable[[dict], dict] | None = None
