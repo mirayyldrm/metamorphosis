@@ -119,6 +119,7 @@ Girdi görüntüsü **asla değiştirilmez**.
 - **Top-hat / Black-hat:** top-hat B'den **küçük** parlak ayrıntıları bırakır; büyük şekiller arka plan sayılır, bu yüzden "Shapes with holes"ta büyük şekiller kaybolur (doğru davranış). Değerler küçük (0–58 gibi) olduğu için sonuç simsiyah görünüyordu. Varsayılan B artık slayttaki pirinç örneğindeki gibi 41×41 dikdörtgen; sonuç gösterim için 0–255'e geriliyor (Raw ve Equalize seçenekleri de var). Gradient küçük B (3) kullanır.
 - **Hue şeridi:** Hue Segmentation'ın kaydırıcılarının altında OpenCV'nin 0–179 ton ölçeği; seçili aralık parlak, gerisi soluk. Sarı ~30'da olduğu için 35–85 aralığı yeşilleri alır, sarıları dışarıda bırakır.
 - **Color Slicing'de renk seçme:** görüntüye tıklayınca o pikselin rengi prototip olur (`Operation.pick`), küçük kutuda RGB değeriyle görünür. Renk, işlemin girdisi olan Result'tan okunur.
+- **Webcam düğmesi (28 Kasım):** araç çubuğunda Samples ▾'ın yanında; Tools → Webcam Live Mode ile aynı `open_webcam`'ı çağırır. Simgesi `app/icon.py`'de QPainter ile çiziliyor (emoji değil, Windows'ta da aynı görünür) ve temanın yazı rengini alıyor. Kamera yoksa menü öğesi eskisi gibi devre dışı kalır, düğme kalmaz: her tıklamada açıklayıcı mesaj çıkar.
 - **Kamera mesajı platforma göre:** Windows'ta Settings → Privacy & security → Camera; macOS'ta System Settings → Privacy & Security → Camera. Mac'te izin, uygulamayı başlatan programa verilir (Terminal'den çalıştırırsan Terminal'e).
 
 ### Phase 4 notları

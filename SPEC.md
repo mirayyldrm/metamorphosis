@@ -244,7 +244,7 @@ Adding an operation means three things: a pure function, one registry entry and 
 
 ```
 +----------------------------------------------------------------------------------+
-| File  Edit  View  Help   |  Toolbar: Open Samples▾ Save Undo Redo Reset View mode |
+| File Edit View Help | Toolbar: Open Samples▾ Webcam Save Undo Redo Reset View mode|
 +----------------------+-----------------------------+-----------------------------+
 | Search ops (Ctrl+K)  | ORIGINAL  1024x768 · RGB    | RESULT  1024x768 · Gray     |
 | v Required (A-F)     |                             |                             |
@@ -528,6 +528,7 @@ These override anything below that conflicts with them. Don't ask about them aga
   - Top-hat / black-hat: B defaults to a 41×41 rectangle (the slide's rice example) and the result is stretched for display by default (raw and equalized also available).
   - Hue segmentation draws the 0–179 hue strip under its sliders; color slicing picks its prototype from a click on the image and shows it in a swatch.
   - The camera message is platform-specific (Windows Settings vs macOS System Settings → Privacy & Security → Camera).
+- **Webcam button (Miray, 28 Nov):** a **Webcam** button next to Samples ▾ in the toolbar, with a small webcam glyph drawn in code (theme text color, not an emoji), does the same as Tools → Webcam Live Mode. It stays enabled without a camera: each click shows the existing explanation.
 - **Phase 1 checkpoint:**
   - Histogram Equalization has parameters (method, color channel), so it is applied with Apply, not on click.
   - Threshold defaults to Otsu. Sobel is one operation whose Output choice is X (default), Y, magnitude or direction.

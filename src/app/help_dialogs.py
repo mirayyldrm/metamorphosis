@@ -20,6 +20,8 @@ QUICK_START = """
 <li><b>Compare:</b> click a panel to see its histogram; try the <i>Split</i> and <i>Difference</i> views in the
     toolbar; zoom past 32× to read pixel values.</li>
 <li><b>Save</b> the Result (Ctrl+S) or <i>File → Export Comparison</i> for both images side by side.</li>
+<li><b>Webcam:</b> the <b>Webcam</b> button in the toolbar (also Tools → Webcam Live Mode) applies the selected
+    operation to the camera image live; <i>Snapshot → Original</i> keeps a frame.</li>
 </ol>
 """
 

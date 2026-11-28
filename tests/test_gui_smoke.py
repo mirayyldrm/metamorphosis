@@ -560,7 +560,7 @@ def test_export_comparison(window, tmp_path):
 
 def test_help_dialogs(window):
     from app.help_dialogs import quick_start_box, shortcuts_box
-    assert "Ctrl+K" in quick_start_box(window).text()
+    assert "Ctrl+K" in quick_start_box(window).text() and "<b>Webcam</b> button" in quick_start_box(window).text()
     assert "Ctrl+Shift+Z" in shortcuts_box(window).text()
 
 
@@ -622,9 +622,8 @@ def test_samples_button_in_the_toolbar_loads_every_sample(window):
     from PySide6.QtWidgets import QToolBar, QToolButton
     button = window.samples_button
     toolbar = window.findChild(QToolBar, "MainToolbar")
-    first = toolbar.actions()[:3]
-    assert [first[0].iconText(), toolbar.widgetForAction(first[1]).text(), first[2].iconText()] == \
-        ["Open", "Samples ▾", "Save"]                                         # right next to Open
+    first = toolbar.actions()[:2]
+    assert [first[0].iconText(), toolbar.widgetForAction(first[1]).text()] == ["Open", "Samples ▾"]  # next to Open
     assert button.isEnabled() and button.popupMode() == QToolButton.ToolButtonPopupMode.InstantPopup
     file_menu = window.menuBar().actions()[0].menu()
     open_sample = next(a.menu() for a in file_menu.actions() if a.text() == "Open Sample")
@@ -730,3 +729,48 @@ def test_binary_shape_ops_threshold_a_gray_input_and_say_how(window):
     assert "Input thresholded: Otsu, T = " in info_note and "objects" in info_note
     assert "T" in window.op_panel._form._labels["T"].text() and "found" in window.op_panel._form._labels["T"].text()
     assert window.histogram._marker is not None                                    # T on the histogram
+
+
+
+def test_webcam_button_next_to_samples_opens_live_mode_or_explains(window, monkeypatch):
+    import app.main_window as mw
+    from PySide6.QtCore import Qt
+    from PySide6.QtWidgets import QMessageBox, QToolBar, QToolButton
+    from app.dialogs.webcam import WebcamDialog, camera_help
+    toolbar = window.findChild(QToolBar, "MainToolbar")
+    a = toolbar.actions()[:4]
+    assert [a[0].iconText(), toolbar.widgetForAction(a[1]).text(), toolbar.widgetForAction(a[2]).text(),
+            a[3].iconText()] == ["Open", "Samples ▾", "Webcam", "Save"]
+    button = window.webcam_button
+    assert isinstance(button, QToolButton) and button.toolButtonStyle() == Qt.ToolButtonStyle.ToolButtonTextBesideIcon
+    assert not button.icon().isNull() and "camera image in real time" in button.toolTip()
+    assert button.sizeHint().height() == window.samples_button.sizeHint().height()  # the toolbar keeps its height
+    assert "Tools → Webcam Live Mode" in button.toolTip()
+    # No camera: the existing message on every click; the button stays enabled (the menu entry is disabled as before).
+    monkeypatch.setattr(mw, "open_camera", lambda: None)
+    shown = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda *args, **kw: shown.append(args[2]))
+    button.click()
+    button.click()
+    assert len(shown) == 2 and all("No camera could be opened" in m and camera_help() in m for m in shown)
+    assert button.isEnabled() and not window.act_webcam.isEnabled()
+    # A camera: the same live window as Tools → Webcam Live Mode.
+    cam = FakeCamera()
+    monkeypatch.setattr(mw, "open_camera", lambda: cam)
+    button.click()
+    dialogs = [d for d in window.findChildren(WebcamDialog) if d.isVisible()]
+    assert len(dialogs) == 1 and dialogs[0].windowTitle() == "Webcam live mode"
+    dialogs[0].close()
+    assert cam.released
+
+
+def test_webcam_glyph_follows_the_theme_text_color(window):
+    from PySide6.QtGui import QColor
+    from app import theme
+
+    def lens_color() -> str:  # the filled lens at the center of the 16 px glyph
+        return window.webcam_button.icon().pixmap(16, 16).toImage().pixelColor(8, 7).name()
+
+    assert lens_color() == QColor(theme.DARK.text).name()
+    window.set_theme("light")
+    assert lens_color() == QColor(theme.LIGHT.text).name()

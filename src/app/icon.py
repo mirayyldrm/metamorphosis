@@ -4,7 +4,9 @@
   hexagon, like successive dilations (Ch.4). Chosen by Miray (23 Nov).
 - `draw_strip`: three tiles on a diagonal morphing square → hexagon; artwork
   for the About dialog and the Windows splash screen.
-Both use the Magritte, Caravaggio and Escher accents.
+- `draw_webcam`: the small webcam glyph of the toolbar's Webcam button, in the
+  theme's text color (drawn, not an emoji, so it looks the same on Windows).
+The icon and the strip use the Magritte, Caravaggio and Escher accents.
 """
 
 from __future__ import annotations
@@ -66,6 +68,34 @@ def draw_strip(size: int) -> QImage:
         p.drawPolygon(_shape(pos, pos, size * 0.115, t))
     p.end()
     return img
+
+
+def draw_webcam(size: int, color: str) -> QImage:
+    """A webcam (round head with its lens, on a stand) at `size`×`size` pixels, designed on a 16×16 grid."""
+    img = QImage(size, size, QImage.Format.Format_ARGB32_Premultiplied)
+    img.fill(Qt.GlobalColor.transparent)
+    p = QPainter(img)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    s = size / 16
+    pen = QPen(QColor(color), 1.5 * s)
+    pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+    p.setPen(pen)
+    p.drawEllipse(QPointF(8 * s, 6.75 * s), 5 * s, 5 * s)                  # head
+    p.drawLine(QPointF(8 * s, 11.75 * s), QPointF(8 * s, 14.25 * s))         # neck
+    p.drawLine(QPointF(4.75 * s, 14.25 * s), QPointF(11.25 * s, 14.25 * s))  # base
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(QBrush(QColor(color)))
+    p.drawEllipse(QPointF(8 * s, 6.75 * s), 2 * s, 2 * s)                  # lens
+    p.end()
+    return img
+
+
+def webcam_icon(color: str) -> QIcon:
+    """The webcam glyph at 1×, 1.5×, 2× and 3× of 16 px, so it stays sharp on high-DPI screens."""
+    icon = QIcon()
+    for s in (16, 24, 32, 48):
+        icon.addPixmap(QPixmap.fromImage(draw_webcam(s, color)))
+    return icon
 
 
 def app_icon() -> QIcon:

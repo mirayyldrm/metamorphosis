@@ -6,7 +6,7 @@ import platform
 from pathlib import Path
 
 import cv2
-from PySide6.QtCore import QLocale, QSettings, Qt
+from PySide6.QtCore import QLocale, QSettings, QSize, Qt
 from PySide6.QtGui import QAction, QActionGroup, QKeySequence, QPixmap, QShortcut
 from PySide6.QtWidgets import (QApplication, QComboBox, QDockWidget, QHBoxLayout, QLabel, QProgressBar, QMainWindow, QMenu, QMessageBox, QSizePolicy,
                                QTabWidget, QToolButton, QWidget)
@@ -25,7 +25,7 @@ from app.help_dialogs import quick_start_box, shortcuts_box
 from app.op_flow import OperationFlowMixin
 from app.pipeline_actions import PipelineActionsMixin
 from app.worker import OpRunner
-from app.icon import app_icon, draw_strip
+from app.icon import app_icon, draw_strip, webcam_icon
 from app.image_view import ImagePanel, ViewSync
 from app.op_panel import OperationPanel
 from app.status_bar import StatusBar
@@ -247,6 +247,7 @@ class MainWindow(CompareMixin, PipelineActionsMixin, OperationFlowMixin, FileAct
         tb.setObjectName("MainToolbar")
         tb.setMovable(False)
         tb.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextOnly)
+        tb.setIconSize(QSize(16, 16))  # the Webcam glyph; a tool button takes its icon size from the toolbar
         tb.addAction(self.act_open)
         self.samples_button = QToolButton()
         self.samples_button.setObjectName("SamplesButton")
@@ -255,6 +256,16 @@ class MainWindow(CompareMixin, PipelineActionsMixin, OperationFlowMixin, FileAct
         self.samples_button.setMenu(self._samples_menu())
         self.samples_button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         tb.addWidget(self.samples_button)
+        # Same as Tools → Webcam Live Mode, but always clickable: without a camera it explains why (each time).
+        self.webcam_button = QToolButton()
+        self.webcam_button.setObjectName("WebcamButton")
+        self.webcam_button.setText("Webcam")
+        self.webcam_button.setIcon(webcam_icon(self.colors.text))
+        self.webcam_button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        self.webcam_button.setToolTip("Webcam live mode: apply the selected operation to the camera image in real "
+                                      "time; Snapshot → Original keeps a frame (also Tools → Webcam Live Mode)")
+        self.webcam_button.clicked.connect(lambda: self.open_webcam())
+        tb.addWidget(self.webcam_button)
         tb.addAction(self.act_save)
         tb.addSeparator()
         tb.addActions([self.act_undo, self.act_redo, self.act_reset])
@@ -336,6 +347,7 @@ class MainWindow(CompareMixin, PipelineActionsMixin, OperationFlowMixin, FileAct
             w.set_colors(self.colors)
         (self.act_dark if key == "dark" else self.act_light).setChecked(True)
         self._update_theme_button()
+        self.webcam_button.setIcon(webcam_icon(self.colors.text))  # the glyph follows the text color
         self.settings.setValue("theme", key)
 
     def toggle_theme(self) -> None:
