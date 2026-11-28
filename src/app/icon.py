@@ -90,10 +90,10 @@ def draw_webcam(size: int, color: str) -> QImage:
     return img
 
 
-def webcam_icon(color: str) -> QIcon:
-    """The webcam glyph at 1×, 1.5×, 2× and 3× of 16 px, so it stays sharp on high-DPI screens."""
+def webcam_icon(color: str, size: int = 16) -> QIcon:
+    """The webcam glyph at 1×, 1.5×, 2× and 3× of `size` px, so it stays sharp on high-DPI screens."""
     icon = QIcon()
-    for s in (16, 24, 32, 48):
+    for s in (size, round(size * 1.5), size * 2, size * 3):
         icon.addPixmap(QPixmap.fromImage(draw_webcam(s, color)))
     return icon
 

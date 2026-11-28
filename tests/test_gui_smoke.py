@@ -744,6 +744,8 @@ def test_webcam_button_next_to_samples_opens_live_mode_or_explains(window, monke
     button = window.webcam_button
     assert isinstance(button, QToolButton) and button.toolButtonStyle() == Qt.ToolButtonStyle.ToolButtonTextBesideIcon
     assert not button.icon().isNull() and "camera image in real time" in button.toolTip()
+    line = button.fontMetrics().size(Qt.TextFlag.TextShowMnemonic, "Webcam").height()
+    assert toolbar.iconSize().height() == min(16, line)                       # the glyph is not taller than the text
     assert button.sizeHint().height() == window.samples_button.sizeHint().height()  # the toolbar keeps its height
     assert "Tools → Webcam Live Mode" in button.toolTip()
     # No camera: the existing message on every click; the button stays enabled (the menu entry is disabled as before).
@@ -768,8 +770,12 @@ def test_webcam_glyph_follows_the_theme_text_color(window):
     from PySide6.QtGui import QColor
     from app import theme
 
-    def lens_color() -> str:  # the filled lens at the center of the 16 px glyph
-        return window.webcam_button.icon().pixmap(16, 16).toImage().pixelColor(8, 7).name()
+    from PySide6.QtWidgets import QToolBar
+    size = window.findChild(QToolBar, "MainToolbar").iconSize().width()
+
+    def lens_color() -> str:  # the filled lens, 6.75/16 of the way down the glyph
+        image = window.webcam_button.icon().pixmap(size, size).toImage()
+        return image.pixelColor(size // 2, round(size * 6.75 / 16)).name()
 
     assert lens_color() == QColor(theme.DARK.text).name()
     window.set_theme("light")

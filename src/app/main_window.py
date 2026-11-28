@@ -247,7 +247,6 @@ class MainWindow(CompareMixin, PipelineActionsMixin, OperationFlowMixin, FileAct
         tb.setObjectName("MainToolbar")
         tb.setMovable(False)
         tb.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextOnly)
-        tb.setIconSize(QSize(16, 16))  # the Webcam glyph; a tool button takes its icon size from the toolbar
         tb.addAction(self.act_open)
         self.samples_button = QToolButton()
         self.samples_button.setObjectName("SamplesButton")
@@ -258,14 +257,17 @@ class MainWindow(CompareMixin, PipelineActionsMixin, OperationFlowMixin, FileAct
         tb.addWidget(self.samples_button)
         # Same as Tools → Webcam Live Mode, but always clickable: without a camera it explains why (each time).
         self.webcam_button = QToolButton()
-        self.webcam_button.setObjectName("WebcamButton")
         self.webcam_button.setText("Webcam")
-        self.webcam_button.setIcon(webcam_icon(self.colors.text))
         self.webcam_button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
         self.webcam_button.setToolTip("Webcam live mode: apply the selected operation to the camera image in real "
                                       "time; Snapshot → Original keeps a frame (also Tools → Webcam Live Mode)")
         self.webcam_button.clicked.connect(lambda: self.open_webcam())
         tb.addWidget(self.webcam_button)
+        # The glyph is one text line tall (≤ 16 px), so the button is no taller than the others; the toolbar sets it.
+        self.webcam_button.ensurePolished()
+        self._webcam_px = min(16, self.webcam_button.fontMetrics().size(Qt.TextFlag.TextShowMnemonic, "Webcam").height())
+        tb.setIconSize(QSize(self._webcam_px, self._webcam_px))
+        self.webcam_button.setIcon(webcam_icon(self.colors.text, self._webcam_px))
         tb.addAction(self.act_save)
         tb.addSeparator()
         tb.addActions([self.act_undo, self.act_redo, self.act_reset])
@@ -347,7 +349,7 @@ class MainWindow(CompareMixin, PipelineActionsMixin, OperationFlowMixin, FileAct
             w.set_colors(self.colors)
         (self.act_dark if key == "dark" else self.act_light).setChecked(True)
         self._update_theme_button()
-        self.webcam_button.setIcon(webcam_icon(self.colors.text))  # the glyph follows the text color
+        self.webcam_button.setIcon(webcam_icon(self.colors.text, self._webcam_px))  # glyph follows the text color
         self.settings.setValue("theme", key)
 
     def toggle_theme(self) -> None:
